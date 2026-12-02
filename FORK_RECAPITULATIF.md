@@ -60,12 +60,11 @@ localement), ni les fichiers du jeu, ni les textures extraites ou agrandies.
 
 - Cause : chaque élément d'interface est un rectangle de 6 sommets ; le filtrage bilinéaire allait lire les texels
   voisins dans l'atlas (ex. : la colonne noire au bord de la page d'icônes).
-- **Coupé par défaut depuis la fusion v2.4.5**, le temps de vérifier si la version d'origine (menus refaits) a encore
-  ces traits : `CV_UV_INSET=1` le réactive.
+- Toujours nécessaire en v2.4.5 (la version d'origine garde les traits, vérifié en jeu).
 - Correctif : pour 10 atlas d'interface reconnus par leur empreinte, le shader de lecture des sommets
   (`vf_wrap_vs`) rentre les coordonnées de texture d'un demi-texel vers l'intérieur du rectangle.
   Fonctionne avec `RSX_GPU_VFETCH=1` (option « vertices sur le GPU »).
-- Réglages : `CV_UV_INSET=1` pour l'activer, `CV_UV_INSET_TEXTURES` / `CV_NEAREST_TEXTURES` pour ajouter des textures.
+- Réglages : `CV_UV_INSET=0` pour couper, `CV_UV_INSET_TEXTURES` / `CV_NEAREST_TEXTURES` pour ajouter des textures.
   Diagnostic (build console) : `CV_NEAREST_DUMP=<fichier>`.
 - Fichier : `libs/video/rsx_d3d12_backend.c`.
 

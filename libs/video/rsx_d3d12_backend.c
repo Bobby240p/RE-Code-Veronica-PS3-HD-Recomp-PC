@@ -8257,10 +8257,8 @@ static void nearest_init(void)
         { 0x7B993BFC9B73DEF8ull, 768, 768, 2 },    /* background grid */
     };
     s_nearest_n = 0;
-    /* fork: off by default while the official build's own inventory is
-     * checked; CV_UV_INSET=1 turns the half-texel inset back on. */
     const char* inset = getenv("CV_UV_INSET");
-    if (inset && !strcmp(inset, "1"))
+    if (!(inset && !strcmp(inset, "0")))
         for (size_t i = 0; i < sizeof defaults / sizeof defaults[0]; i++) s_nearest[s_nearest_n++] = defaults[i];
     /* CV_NEAREST_TEXTURES=<hash>:<w>x<h>,... : texel-centre sampling;
      * CV_UV_INSET_TEXTURES: more quad-inset textures. */
