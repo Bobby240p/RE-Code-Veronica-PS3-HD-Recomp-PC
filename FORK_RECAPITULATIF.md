@@ -2,8 +2,8 @@
 
 Fork de **RE Code Veronica PS3 HD Recomp PC** de Kastiel
 ([kastieloficial/RE-Code-Veronica-PS3-HD-Recomp-PC](https://github.com/kastieloficial/RE-Code-Veronica-PS3-HD-Recomp-PC), licence MIT),
-mis à jour sur la version **v1.6.0** (branche `fork-fr-us`, fusions des tags `v1.5.5` puis `v1.6.0` d'origine).
-Toutes les modifications ci-dessous : `git diff v1.6.0` les montre en entier.
+mis à jour sur la version **v2.4.5** (branche `fork-fr-us`, fusions des tags `v1.5.5`, `v1.6.0` puis `v2.4.5` d'origine).
+Toutes les modifications ci-dessous : `git diff v2.4.5` les montre en entier.
 
 Depuis la v1.5.5, « Confirmation améliorée » est activée d'office à 60 FPS par le port d'origine
 (ce que le fork réglait déjà à la main pour les appuis perdus).
@@ -20,6 +20,7 @@ localement), ni les fichiers du jeu, ni les textures extraites ou agrandies.
 
 - Option **« Lancer le jeu directement »** (clé `enhancements/direct_start` du fichier `cv_launcher.ini`) :
   le launcher ne s'affiche plus, le jeu démarre tout de suite. **Maj** maintenue au démarrage = launcher visible.
+  Depuis la v2.4.5, c'est l'amélioration n° 9 (`E_DIRECT`, après les trois ajoutées par le port d'origine).
 - Pas de relance du launcher à la fermeture du jeu.
 - Vérification automatique et bouton manuel des mises à jour retirés.
 - `Code Veronica.exe` lance directement l'exe US s'il existe (au lieu de passer par l'exe EU).
@@ -59,10 +60,12 @@ localement), ni les fichiers du jeu, ni les textures extraites ou agrandies.
 
 - Cause : chaque élément d'interface est un rectangle de 6 sommets ; le filtrage bilinéaire allait lire les texels
   voisins dans l'atlas (ex. : la colonne noire au bord de la page d'icônes).
+- **Coupé par défaut depuis la fusion v2.4.5**, le temps de vérifier si la version d'origine (menus refaits) a encore
+  ces traits : `CV_UV_INSET=1` le réactive.
 - Correctif : pour 10 atlas d'interface reconnus par leur empreinte, le shader de lecture des sommets
   (`vf_wrap_vs`) rentre les coordonnées de texture d'un demi-texel vers l'intérieur du rectangle.
   Fonctionne avec `RSX_GPU_VFETCH=1` (option « vertices sur le GPU »).
-- Réglages : `CV_UV_INSET=0` pour couper, `CV_UV_INSET_TEXTURES` / `CV_NEAREST_TEXTURES` pour ajouter des textures.
+- Réglages : `CV_UV_INSET=1` pour l'activer, `CV_UV_INSET_TEXTURES` / `CV_NEAREST_TEXTURES` pour ajouter des textures.
   Diagnostic (build console) : `CV_NEAREST_DUMP=<fichier>`.
 - Fichier : `libs/video/rsx_d3d12_backend.c`.
 
@@ -84,6 +87,8 @@ localement), ni les fichiers du jeu, ni les textures extraites ou agrandies.
   la routine ne fait que dessiner, sans faire avancer quoi que ce soit ni demander de son), la caméra, le fondu
   et les pièces de la porte placés une demi-image plus loin ; ensuite ces valeurs et le chronomètre de partie
   sont remis comme avant. (Dessiner la porte hors d'une mise à jour bloque son moteur de rendu de modèles.)
+- Inactif quand le « Door skip » d'origine (Classic, Fast ou Supreme, v2.0) est activé : la porte est alors sautée
+  ou accélérée.
 - `CV_DOOR_SMOOTH=0` remet les portes d'origine ; `CV_DOOR_LOG=1` écrit `door-log.txt` et `door60-log.txt`.
 - Fichier : `projects/code_veronica/cv_fps_experimental.cpp` (version US seulement).
 
@@ -91,6 +96,9 @@ localement), ni les fichiers du jeu, ni les textures extraites ou agrandies.
 
 - Les cinématiques calculées par le moteur (pas les vidéos `.pam`) tournent avec le mode caméra `0x4` et le bit
   de contrôle « script » : l'interpolation des salles les excluait, elles restaient à 30 FPS.
+- Depuis la v2.2, le port d'origine interpole les événements scriptés **non** passables mais exclut les cinématiques
+  passables (bit 0x10000000 de système+0x78) : le fork garde ces dernières (mode caméra exactement `0x4`), sauf pendant
+  un passage en cours (bit 0x10000000 du mode caméra) ; le garde-fou d'origine sur le fondu (système+0x2A5D8) s'applique.
 - `native_scene_ready()` accepte maintenant ce mode, comme les escaliers et événements scriptés déjà gérés
   (mêmes garde-fous : changements de plan, chargements, messages).
 - Les bandes noires (`func_00190010`, appelée par le dessin de scène quand leur opacité à système+0x2A644 est

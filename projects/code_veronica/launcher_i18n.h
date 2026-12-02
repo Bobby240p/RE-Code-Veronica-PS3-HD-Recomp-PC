@@ -79,9 +79,12 @@ enum StrId {
     S_TEX_PATH_CONFLICT, S_TEX_MOD_RESTART,
     S_POSE_DEVICE, S_POSE_CPU, S_POSE_GPU,
     S_FRAME_GEN, S_FRAME_GEN_OFF, S_FRAME_GEN_ON,
-    S_NAV_SHORTCUTS, S_SC_TITLE, S_SC_HINT, S_SC_COL_KEY, S_SC_COL_PAD, S_SC_COL_ACTION, S_SC_MENU, S_SC_ITEMS, S_SC_MAPS, S_SC_SRT, S_SC_TEX, S_SC_SHOT, S_SC_PAD_NOTE,
+    S_NAV_SHORTCUTS, S_SC_TITLE, S_SC_HINT, S_SC_COL_KEY, S_SC_COL_PAD, S_SC_COL_ACTION, S_SC_MENU, S_SC_ITEMS, S_SC_MAPS, S_SC_SRT, S_SC_TEX, S_SC_SHOT, S_SC_TITLE_RET, S_SC_PAD_NOTE,
     S_FPS_NOTE_30, S_FPS_NOTE_60, S_FPS_NOTE_FG,
     S_VSYNC, S_VSYNC_OFF, S_VSYNC_ON, S_FPS_NOTE_VSYNC,
+    S_FRAME_PACE, S_FPS_NOTE_PACE,
+    S_CHEAT_OHK_T, S_CHEAT_OHK_D,
+    S_SRT_LRT,
     S_COUNT
 };
 
@@ -295,9 +298,12 @@ static const wchar_t* const k_str_pt[] = {
     L"Geração de quadros",
     L"Desligada",
     L"FSR 3.1",
-    L"Atalhos", L"ATALHOS DO JOGO", L"Atalhos que funcionam durante a partida, no teclado e no controle.", L"Teclado", L"Controle", L"O que faz", L"Abre o menu de opções do jogo (tela, áudio, SRT, sair).", L"Abre o menu de itens para pôr armas e itens no inventário. Ative em %s.", L"Abre a janela de mapas de teste para ir a uma sala. Ative em %s.", L"Mostra ou esconde o painel SRT (vida, inventário e inimigos).", L"Liga ou desliga as texturas do mod na hora.", L"Tira uma screenshot; ela fica na pasta screenshots, ao lado do jogo.", L"No controle: segure os quatro botões de ombro primeiro e depois aperte o botão indicado.",
+    L"Atalhos", L"ATALHOS DO JOGO", L"Atalhos que funcionam durante a partida, no teclado e no controle.", L"Teclado", L"Controle", L"O que faz", L"Abre o menu de opções do jogo (tela, áudio, SRT, sair).", L"Abre o menu de itens para pôr armas e itens no inventário. Ative em %s.", L"Abre a janela de mapas de teste para ir a uma sala. Ative em %s.", L"Mostra ou esconde o painel SRT (vida, inventário e inimigos).", L"Liga ou desliga as texturas do mod na hora.", L"Tira uma screenshot; ela fica na pasta screenshots, ao lado do jogo.", L"Volta para a tela de título (pede confirmação; só durante o jogo).", L"No controle: segure os quatro botões de ombro primeiro e depois aperte o botão indicado.",
     L"30 FPS é o original: a mesma experiência do PlayStation 3, onde o jogo roda a 30 FPS em 720p.", L"60 FPS ativa automaticamente as anima\u00e7\u00f5es e transi\u00e7\u00f5es suaves. Com gera\u00e7\u00e3o de quadros FSR 3.1, a sa\u00edda pode chegar a 120 FPS.", L"Com a geração de quadros (FSR 3.1), se o PC mantiver os 60 FPS, o jogo pode chegar a até 120 FPS.",
     L"VSync", L"Desligado", L"Ligado", L"Com VSync, a imagem não rasga; se o PC não mantiver os 60 FPS, alguns quadros esperam a próxima atualização da tela. Não funciona junto com a geração de quadros.",
+    L"Ritmo de quadros preciso", L"Ritmo de quadros preciso: entrega cada quadro em intervalos iguais (33,3 ms em 30 FPS, 16,7 ms em 60 FPS), deixando o movimento mais liso. Não aumenta o FPS. Use junto com o VSync para o melhor resultado. Indisponível com a geração de quadros.",
+    L"Matar com um golpe", L"Derrota inimigos com um único ataque de qualquer arma ou faca. Pode ligar e desligar durante a partida.",
+    L"Tempo LRT",
 };
 static_assert(sizeof k_str_pt / sizeof k_str_pt[0] == S_COUNT, "k_str_pt: one text per StrId");
 
@@ -511,9 +517,12 @@ static const wchar_t* const k_str_en[] = {
     L"Frame generation",
     L"Off",
     L"FSR 3.1",
-    L"Shortcuts", L"GAME SHORTCUTS", L"Shortcuts that work during play, on the keyboard and on a controller.", L"Keyboard", L"Controller", L"What it does", L"Opens the game options menu (display, audio, SRT, quit).", L"Opens the item menu to put weapons and items in the inventory. Enable it in %s.", L"Opens the test map window to go to a room. Enable it in %s.", L"Shows or hides the SRT panel (health, inventory and enemies).", L"Turns mod textures on or off at once.", L"Takes a screenshot; it goes to the screenshots folder next to the game.", L"On a controller: hold the four shoulder buttons first, then press the button shown.",
+    L"Shortcuts", L"GAME SHORTCUTS", L"Shortcuts that work during play, on the keyboard and on a controller.", L"Keyboard", L"Controller", L"What it does", L"Opens the game options menu (display, audio, SRT, quit).", L"Opens the item menu to put weapons and items in the inventory. Enable it in %s.", L"Opens the test map window to go to a room. Enable it in %s.", L"Shows or hides the SRT panel (health, inventory and enemies).", L"Turns mod textures on or off at once.", L"Takes a screenshot; it goes to the screenshots folder next to the game.", L"Returns to the title screen (asks first; only during play).", L"On a controller: hold the four shoulder buttons first, then press the button shown.",
     L"30 FPS is the original: the same experience as on PlayStation 3, where the game runs at 30 FPS in 720p.", L"60 FPS automatically enables smooth animations and transitions. FSR 3.1 Frame Generation can raise output up to 120 FPS.", L"With frame generation (FSR 3.1), if your PC holds 60 FPS, the game can reach up to 120 FPS.",
     L"VSync", L"Off", L"On", L"With VSync the image never tears; if the PC can't hold 60 FPS, some frames wait for the next screen refresh. It can't be used with frame generation.",
+    L"Precise frame pacing", L"Precise frame pacing delivers every frame at even intervals (33.3 ms at 30 FPS, 16.7 ms at 60 FPS) for smoother motion. It does not raise FPS. Pair it with VSync for the best result. Unavailable with frame generation.",
+    L"One-hit kill", L"Defeats enemies in a single hit from any weapon or knife. Can be toggled during gameplay.",
+    L"LRT time",
 };
 static_assert(sizeof k_str_en / sizeof k_str_en[0] == S_COUNT, "k_str_en: one text per StrId");
 
@@ -727,9 +736,12 @@ static const wchar_t* const k_str_es[] = {
     L"Generación de cuadros",
     L"Desactivada",
     L"FSR 3.1",
-    L"Atajos", L"ATAJOS DEL JUEGO", L"Atajos que funcionan durante la partida, en el teclado y en el mando.", L"Teclado", L"Mando", L"Qué hace", L"Abre el menú de opciones del juego (pantalla, audio, SRT, salir).", L"Abre el menú de objetos para poner armas y objetos en el inventario. Actívalo en %s.", L"Abre la ventana de mapas de prueba para ir a una sala. Actívala en %s.", L"Muestra u oculta el panel SRT (vida, inventario y enemigos).", L"Activa o desactiva las texturas del mod al instante.", L"Hace una captura; se guarda en la carpeta screenshots, junto al juego.", L"En el mando: mantén primero los cuatro botones de hombro y luego pulsa el botón indicado.",
+    L"Atajos", L"ATAJOS DEL JUEGO", L"Atajos que funcionan durante la partida, en el teclado y en el mando.", L"Teclado", L"Mando", L"Qué hace", L"Abre el menú de opciones del juego (pantalla, audio, SRT, salir).", L"Abre el menú de objetos para poner armas y objetos en el inventario. Actívalo en %s.", L"Abre la ventana de mapas de prueba para ir a una sala. Actívala en %s.", L"Muestra u oculta el panel SRT (vida, inventario y enemigos).", L"Activa o desactiva las texturas del mod al instante.", L"Hace una captura; se guarda en la carpeta screenshots, junto al juego.", L"Vuelve a la pantalla de título (pide confirmación; solo durante el juego).", L"En el mando: mantén primero los cuatro botones de hombro y luego pulsa el botón indicado.",
     L"30 FPS es el original: la misma experiencia que en PlayStation 3, donde el juego va a 30 FPS en 720p.", L"60 FPS activa autom\u00e1ticamente las animaciones y transiciones suaves. La generaci\u00f3n de fotogramas FSR 3.1 permite hasta 120 FPS.", L"Con la generación de fotogramas (FSR 3.1), si el PC mantiene los 60 FPS, el juego puede llegar a hasta 120 FPS.",
     L"VSync", L"Desactivado", L"Activado", L"Con VSync la imagen no se corta; si el PC no mantiene los 60 FPS, algunos fotogramas esperan al siguiente refresco de la pantalla. No funciona junto con la generación de fotogramas.",
+    L"Ritmo de fotogramas preciso", L"El ritmo de fotogramas preciso entrega cada fotograma a intervalos iguales (33,3 ms a 30 FPS, 16,7 ms a 60 FPS) para un movimiento más fluido. No aumenta los FPS. Úsalo junto con el VSync para el mejor resultado. No disponible con la generación de fotogramas.",
+    L"Matar de un golpe", L"Derrota a los enemigos de un solo ataque con cualquier arma o cuchillo. Se puede activar o desactivar durante la partida.",
+    L"Tiempo LRT",
 };
 static_assert(sizeof k_str_es / sizeof k_str_es[0] == S_COUNT, "k_str_es: one text per StrId");
 
@@ -943,9 +955,12 @@ static const wchar_t* const k_str_ja[] = {
     L"フレーム生成",
     L"オフ",
     L"FSR 3.1",
-    L"ショートカット", L"ゲーム中のショートカット", L"プレイ中にキーボードとコントローラーで使えるショートカットです。", L"キーボード", L"コントローラー", L"機能", L"ゲームのオプションメニューを開きます（画面、音声、SRT、終了）。", L"アイテムメニューを開き、武器やアイテムをインベントリに入れます。「%s」で有効にしてください。", L"テストマップのウィンドウを開き、部屋へ移動します。「%s」で有効にしてください。", L"SRTパネル（体力、インベントリ、敵）を表示・非表示にします。", L"MODテクスチャをすぐにオン・オフします。", L"スクリーンショットを撮ります。ゲームの横のscreenshotsフォルダーに保存されます。", L"コントローラー：先に4つのショルダーボタンを押したまま、表示のボタンを押します。",
+    L"ショートカット", L"ゲーム中のショートカット", L"プレイ中にキーボードとコントローラーで使えるショートカットです。", L"キーボード", L"コントローラー", L"機能", L"ゲームのオプションメニューを開きます（画面、音声、SRT、終了）。", L"アイテムメニューを開き、武器やアイテムをインベントリに入れます。「%s」で有効にしてください。", L"テストマップのウィンドウを開き、部屋へ移動します。「%s」で有効にしてください。", L"SRTパネル（体力、インベントリ、敵）を表示・非表示にします。", L"MODテクスチャをすぐにオン・オフします。", L"スクリーンショットを撮ります。ゲームの横のscreenshotsフォルダーに保存されます。", L"タイトル画面に戻ります（確認あり。プレイ中のみ）。", L"コントローラー：先に4つのショルダーボタンを押したまま、表示のボタンを押します。",
     L"30 FPSはオリジナルです。PlayStation 3と同じ体験で、ゲームは720p・30 FPSで動作します。", L"60 FPS\u3067\u306f\u30a2\u30cb\u30e1\u30fc\u30b7\u30e7\u30f3\u3068\u753b\u9762\u9077\u79fb\u306e\u6ed1\u3089\u304b\u3055\u304c\u81ea\u52d5\u7684\u306b\u5411\u4e0a\u3057\u307e\u3059\u3002FSR 3.1\u30d5\u30ec\u30fc\u30e0\u751f\u6210\u3067\u6700\u5927120 FPS\u306e\u51fa\u529b\u304c\u53ef\u80fd\u3067\u3059\u3002", L"フレーム生成（FSR 3.1）を使うと、PCが60 FPSを保てれば、ゲームは最大120 FPSに達します。",
     L"垂直同期", L"オフ", L"オン", L"垂直同期をオンにすると画面の裂け（ティアリング）がなくなります。PCが60 FPSを維持できない場合、一部のフレームは次の画面更新を待ちます。フレーム生成とは併用できません。",
+    L"\u6b63\u78ba\u306a\u30d5\u30ec\u30fc\u30e0\u30da\u30fc\u30b7\u30f3\u30b0", L"\u6b63\u78ba\u306a\u30d5\u30ec\u30fc\u30e0\u30da\u30fc\u30b7\u30f3\u30b0\u306f\u3001\u5404\u30d5\u30ec\u30fc\u30e0\u3092\u5747\u7b49\u306a\u9593\u9694(30 FPS\u306733.3 ms\u300160 FPS\u306716.7 ms)\u3067\u8868\u793a\u3057\u3001\u52d5\u304d\u3092\u3088\u308a\u6ed1\u3089\u304b\u306b\u3057\u307e\u3059\u3002FPS\u306f\u4e0a\u304c\u308a\u307e\u305b\u3093\u3002\u6700\u826f\u306e\u7d50\u679c\u3092\u5f97\u308b\u306b\u306fVSync\u3068\u4f75\u7528\u3057\u3066\u304f\u3060\u3055\u3044\u3002\u30d5\u30ec\u30fc\u30e0\u751f\u6210\u3068\u306f\u4f75\u7528\u3067\u304d\u307e\u305b\u3093\u3002",
+    L"一撃必殺", L"あらゆる武器やナイフの一撃で敵を倒します。プレイ中でも切り替えられます。",
+    L"LRTタイム",
 };
 static_assert(sizeof k_str_ja / sizeof k_str_ja[0] == S_COUNT, "k_str_ja: one text per StrId");
 
@@ -1213,9 +1228,12 @@ static const wchar_t* const k_str_fr[] = {
     L"Génération d’images",
     L"Désactivée",
     L"FSR 3.1",
-    L"Raccourcis", L"RACCOURCIS DU JEU", L"Raccourcis utilisables pendant la partie, au clavier et à la manette.", L"Clavier", L"Manette", L"Action", L"Ouvre le menu des options du jeu (affichage, audio, SRT, quitter).", L"Ouvre le menu des objets pour mettre armes et objets dans l'inventaire. À activer dans %s.", L"Ouvre la fenêtre des cartes de test pour aller dans une salle. À activer dans %s.", L"Affiche ou masque le panneau SRT (santé, inventaire et ennemis).", L"Active ou désactive les textures du mod immédiatement.", L"Prend une capture d'écran ; elle va dans le dossier screenshots, à côté du jeu.", L"À la manette : maintenez d'abord les quatre gâchettes et boutons d'épaule, puis appuyez sur le bouton indiqué.",
+    L"Raccourcis", L"RACCOURCIS DU JEU", L"Raccourcis utilisables pendant la partie, au clavier et à la manette.", L"Clavier", L"Manette", L"Action", L"Ouvre le menu des options du jeu (affichage, audio, SRT, quitter).", L"Ouvre le menu des objets pour mettre armes et objets dans l'inventaire. À activer dans %s.", L"Ouvre la fenêtre des cartes de test pour aller dans une salle. À activer dans %s.", L"Affiche ou masque le panneau SRT (santé, inventaire et ennemis).", L"Active ou désactive les textures du mod immédiatement.", L"Prend une capture d'écran ; elle va dans le dossier screenshots, à côté du jeu.", L"Retourne à l’écran titre (demande confirmation ; en jeu uniquement).", L"À la manette : maintenez d'abord les quatre gâchettes et boutons d'épaule, puis appuyez sur le bouton indiqué.",
     L"30 FPS est l'original : la même expérience que sur PlayStation 3, où le jeu tourne à 30 FPS en 720p.", L"60 FPS active automatiquement les animations et transitions fluides. La g\u00e9n\u00e9ration d\u2019images FSR 3.1 permet une sortie jusqu\u2019\u00e0 120 FPS.", L"Avec la génération d'images (FSR 3.1), si le PC tient 60 FPS, le jeu peut atteindre jusqu'à 120 FPS.",
     L"VSync", L"Désactivée", L"Activée", L"Avec la VSync, l'image ne se déchire plus ; si le PC ne tient pas 60 FPS, certaines images attendent le rafraîchissement suivant de l'écran. Incompatible avec la génération d'images.",
+    L"Cadence d'images précise", L"La cadence d'images précise livre chaque image à intervalles réguliers (33,3 ms à 30 FPS, 16,7 ms à 60 FPS) pour un mouvement plus fluide. Elle n'augmente pas les FPS. Associez-la à la VSync pour un meilleur résultat. Indisponible avec la génération d'images.",
+    L"Élimination en un coup", L"Élimine les ennemis en un seul coup avec n'importe quelle arme ou le couteau. Activé ou désactivé en cours de partie.",
+    L"Temps LRT",
 };
 static_assert(sizeof k_str_fr / sizeof k_str_fr[0] == S_COUNT, "k_str_fr: one text per StrId");
 
@@ -1483,9 +1501,12 @@ static const wchar_t* const k_str_de[] = {
     L"Frame-Generierung",
     L"Aus",
     L"FSR 3.1",
-    L"Tastenkürzel", L"TASTENKÜRZEL IM SPIEL", L"Kürzel, die während des Spiels auf Tastatur und Controller funktionieren.", L"Tastatur", L"Controller", L"Funktion", L"Öffnet das Optionsmenü des Spiels (Anzeige, Audio, SRT, Beenden).", L"Öffnet das Gegenstandsmenü, um Waffen und Gegenstände ins Inventar zu legen. Unter %s aktivieren.", L"Öffnet das Testkarten-Fenster, um in einen Raum zu gehen. Unter %s aktivieren.", L"Zeigt oder verbirgt das SRT-Panel (Gesundheit, Inventar und Gegner).", L"Schaltet Mod-Texturen sofort ein oder aus.", L"Macht einen Screenshot; er landet im Ordner screenshots neben dem Spiel.", L"Am Controller: zuerst die vier Schultertasten halten, dann die angezeigte Taste drücken.",
+    L"Tastenkürzel", L"TASTENKÜRZEL IM SPIEL", L"Kürzel, die während des Spiels auf Tastatur und Controller funktionieren.", L"Tastatur", L"Controller", L"Funktion", L"Öffnet das Optionsmenü des Spiels (Anzeige, Audio, SRT, Beenden).", L"Öffnet das Gegenstandsmenü, um Waffen und Gegenstände ins Inventar zu legen. Unter %s aktivieren.", L"Öffnet das Testkarten-Fenster, um in einen Raum zu gehen. Unter %s aktivieren.", L"Zeigt oder verbirgt das SRT-Panel (Gesundheit, Inventar und Gegner).", L"Schaltet Mod-Texturen sofort ein oder aus.", L"Macht einen Screenshot; er landet im Ordner screenshots neben dem Spiel.", L"Zurück zum Titelbildschirm (mit Rückfrage; nur im Spiel).", L"Am Controller: zuerst die vier Schultertasten halten, dann die angezeigte Taste drücken.",
     L"30 FPS ist das Original: dasselbe Erlebnis wie auf der PlayStation 3, wo das Spiel mit 30 FPS in 720p läuft.", L"60 FPS aktiviert automatisch fl\u00fcssige Animationen und \u00dcberg\u00e4nge. FSR 3.1 Frame-Generierung erm\u00f6glicht eine Ausgabe mit bis zu 120 FPS.", L"Mit Frame-Generierung (FSR 3.1) kann das Spiel bis zu 120 FPS erreichen, wenn der PC 60 FPS hält.",
     L"VSync", L"Aus", L"An", L"Mit VSync reißt das Bild nicht mehr; hält der PC keine 60 FPS, warten manche Bilder auf die nächste Bildschirmaktualisierung. Nicht zusammen mit der Bildgenerierung nutzbar.",
+    L"Präzises Frame-Pacing", L"Präzises Frame-Pacing liefert jedes Bild in gleichmäßigen Abständen (33,3 ms bei 30 FPS, 16,7 ms bei 60 FPS) für flüssigere Bewegung. Es erhöht die FPS nicht. Für das beste Ergebnis zusammen mit VSync nutzen. Mit der Bildgenerierung nicht verfügbar.",
+    L"Mit einem Treffer töten", L"Besiegt Gegner mit einem einzigen Treffer jeder Waffe oder des Messers. Kann im Spiel umgeschaltet werden.",
+    L"LRT-Zeit",
 };
 static_assert(sizeof k_str_de / sizeof k_str_de[0] == S_COUNT, "k_str_de: one text per StrId");
 
@@ -1753,9 +1774,12 @@ static const wchar_t* const k_str_it[] = {
     L"Generazione fotogrammi",
     L"Disattivata",
     L"FSR 3.1",
-    L"Scorciatoie", L"SCORCIATOIE DI GIOCO", L"Scorciatoie che funzionano durante il gioco, da tastiera e controller.", L"Tastiera", L"Controller", L"Cosa fa", L"Apre il menu opzioni del gioco (schermo, audio, SRT, esci).", L"Apre il menu oggetti per mettere armi e oggetti nell'inventario. Attivalo in %s.", L"Apre la finestra delle mappe di prova per andare in una stanza. Attivala in %s.", L"Mostra o nasconde il pannello SRT (salute, inventario e nemici).", L"Attiva o disattiva subito le texture della mod.", L"Scatta uno screenshot; finisce nella cartella screenshots, accanto al gioco.", L"Con il controller: tieni prima premuti i quattro tasti dorsali, poi premi il tasto indicato.",
+    L"Scorciatoie", L"SCORCIATOIE DI GIOCO", L"Scorciatoie che funzionano durante il gioco, da tastiera e controller.", L"Tastiera", L"Controller", L"Cosa fa", L"Apre il menu opzioni del gioco (schermo, audio, SRT, esci).", L"Apre il menu oggetti per mettere armi e oggetti nell'inventario. Attivalo in %s.", L"Apre la finestra delle mappe di prova per andare in una stanza. Attivala in %s.", L"Mostra o nasconde il pannello SRT (salute, inventario e nemici).", L"Attiva o disattiva subito le texture della mod.", L"Scatta uno screenshot; finisce nella cartella screenshots, accanto al gioco.", L"Torna alla schermata del titolo (chiede conferma; solo durante il gioco).", L"Con il controller: tieni prima premuti i quattro tasti dorsali, poi premi il tasto indicato.",
     L"30 FPS è l'originale: la stessa esperienza di PlayStation 3, dove il gioco gira a 30 FPS in 720p.", L"60 FPS attiva automaticamente animazioni e transizioni fluide. La generazione dei fotogrammi FSR 3.1 permette fino a 120 FPS in uscita.", L"Con la generazione dei fotogrammi (FSR 3.1), se il PC mantiene i 60 FPS, il gioco può arrivare fino a 120 FPS.",
     L"VSync", L"Disattivato", L"Attivato", L"Con il VSync l'immagine non si strappa; se il PC non mantiene i 60 FPS, alcuni fotogrammi attendono il successivo aggiornamento dello schermo. Non funziona insieme alla generazione di fotogrammi.",
+    L"Ritmo dei fotogrammi preciso", L"Il ritmo dei fotogrammi preciso consegna ogni fotogramma a intervalli uguali (33,3 ms a 30 FPS, 16,7 ms a 60 FPS) per un movimento più fluido. Non aumenta gli FPS. Usalo insieme al VSync per il miglior risultato. Non disponibile con la generazione di fotogrammi.",
+    L"Uccisione con un colpo", L"Sconfigge i nemici con un solo colpo di qualsiasi arma o coltello. Attivabile e disattivabile durante la partita.",
+    L"Tempo LRT",
 };
 static_assert(sizeof k_str_it / sizeof k_str_it[0] == S_COUNT, "k_str_it: one text per StrId");
 
@@ -2023,9 +2047,12 @@ static const wchar_t* const k_str_pl[] = {
     L"Generowanie klatek",
     L"Wyłączone",
     L"FSR 3.1",
-    L"Skróty", L"SKRÓTY W GRZE", L"Skróty działające podczas gry, na klawiaturze i kontrolerze.", L"Klawiatura", L"Kontroler", L"Działanie", L"Otwiera menu opcji gry (obraz, dźwięk, SRT, wyjście).", L"Otwiera menu przedmiotów, by dodać broń i przedmioty do ekwipunku. Włącz w: %s.", L"Otwiera okno map testowych, by przejść do pokoju. Włącz w: %s.", L"Pokazuje lub ukrywa panel SRT (zdrowie, ekwipunek i wrogowie).", L"Od razu włącza lub wyłącza tekstury moda.", L"Robi zrzut ekranu; trafia do folderu screenshots obok gry.", L"Na kontrolerze: najpierw przytrzymaj cztery przyciski ramion, potem naciśnij wskazany przycisk.",
+    L"Skróty", L"SKRÓTY W GRZE", L"Skróty działające podczas gry, na klawiaturze i kontrolerze.", L"Klawiatura", L"Kontroler", L"Działanie", L"Otwiera menu opcji gry (obraz, dźwięk, SRT, wyjście).", L"Otwiera menu przedmiotów, by dodać broń i przedmioty do ekwipunku. Włącz w: %s.", L"Otwiera okno map testowych, by przejść do pokoju. Włącz w: %s.", L"Pokazuje lub ukrywa panel SRT (zdrowie, ekwipunek i wrogowie).", L"Od razu włącza lub wyłącza tekstury moda.", L"Robi zrzut ekranu; trafia do folderu screenshots obok gry.", L"Wraca do ekranu tytułowego (z potwierdzeniem; tylko w trakcie gry).", L"Na kontrolerze: najpierw przytrzymaj cztery przyciski ramion, potem naciśnij wskazany przycisk.",
     L"30 FPS to oryginał: to samo doświadczenie co na PlayStation 3, gdzie gra działa w 30 FPS i 720p.", L"60 FPS automatycznie w\u0142\u0105cza p\u0142ynne animacje i przej\u015bcia. Generowanie klatek FSR 3.1 umo\u017cliwia wy\u015bwietlanie do 120 FPS.", L"Z generowaniem klatek (FSR 3.1), jeśli PC utrzyma 60 FPS, gra może osiągnąć do 120 FPS.",
     L"VSync", L"Wyłączona", L"Włączona", L"Z VSync obraz się nie rwie; jeśli komputer nie utrzyma 60 FPS, niektóre klatki czekają na kolejne odświeżenie ekranu. Nie działa razem z generowaniem klatek.",
+    L"Precyzyjne tempo klatek", L"Precyzyjne tempo klatek podaje ka\u017cd\u0105 klatk\u0119 w r\u00f3wnych odst\u0119pach (33,3 ms przy 30 FPS, 16,7 ms przy 60 FPS), dzi\u0119ki czemu ruch jest p\u0142ynniejszy. Nie zwi\u0119ksza FPS. Dla najlepszego efektu u\u017cywaj razem z VSync. Niedost\u0119pne z generowaniem klatek.",
+    L"Zabójstwo jednym ciosem", L"Pokonuje wrogów jednym trafieniem dowolną bronią lub nożem. Można włączać i wyłączać w trakcie gry.",
+    L"Czas LRT",
 };
 static_assert(sizeof k_str_pl / sizeof k_str_pl[0] == S_COUNT, "k_str_pl: one text per StrId");
 
@@ -2293,9 +2320,12 @@ static const wchar_t* const k_str_tr[] = {
     L"Kare üretimi",
     L"Kapalı",
     L"FSR 3.1",
-    L"Kısayollar", L"OYUN KISAYOLLARI", L"Oyun sırasında klavyede ve kontrolcüde çalışan kısayollar.", L"Klavye", L"Kontrolcü", L"Ne yapar", L"Oyunun seçenekler menüsünü açar (ekran, ses, SRT, çıkış).", L"Silah ve eşyaları envantere koymak için eşya menüsünü açar. %s bölümünden etkinleştirin.", L"Bir odaya gitmek için test haritaları penceresini açar. %s bölümünden etkinleştirin.", L"SRT panelini (sağlık, envanter ve düşmanlar) gösterir veya gizler.", L"Mod dokularını anında açar veya kapatır.", L"Ekran görüntüsü alır; oyunun yanındaki screenshots klasörüne kaydedilir.", L"Kontrolcüde: önce dört omuz tuşunu basılı tutun, sonra gösterilen tuşa basın.",
+    L"Kısayollar", L"OYUN KISAYOLLARI", L"Oyun sırasında klavyede ve kontrolcüde çalışan kısayollar.", L"Klavye", L"Kontrolcü", L"Ne yapar", L"Oyunun seçenekler menüsünü açar (ekran, ses, SRT, çıkış).", L"Silah ve eşyaları envantere koymak için eşya menüsünü açar. %s bölümünden etkinleştirin.", L"Bir odaya gitmek için test haritaları penceresini açar. %s bölümünden etkinleştirin.", L"SRT panelini (sağlık, envanter ve düşmanlar) gösterir veya gizler.", L"Mod dokularını anında açar veya kapatır.", L"Ekran görüntüsü alır; oyunun yanındaki screenshots klasörüne kaydedilir.", L"Başlık ekranına döner (onay ister; yalnızca oyun sırasında).", L"Kontrolcüde: önce dört omuz tuşunu basılı tutun, sonra gösterilen tuşa basın.",
     L"30 FPS orijinaldir: oyunun 720p'de 30 FPS çalıştığı PlayStation 3 ile aynı deneyim.", L"60 FPS, ak\u0131c\u0131 animasyonlar\u0131 ve ge\u00e7i\u015fleri otomatik a\u00e7ar. FSR 3.1 kare olu\u015fturma ile \u00e7\u0131k\u0131\u015f 120 FPS\u2019ye ula\u015fabilir.", L"Kare oluşturma (FSR 3.1) ile PC 60 FPS'yi korursa oyun 120 FPS'ye kadar çıkabilir.",
     L"VSync", L"Kapalı", L"Açık", L"VSync ile görüntü yırtılmaz; bilgisayar 60 FPS'yi koruyamazsa bazı kareler ekranın bir sonraki yenilemesini bekler. Kare oluşturma ile birlikte kullanılamaz.",
+    L"Hassas kare ritmi", L"Hassas kare ritmi, her kareyi e\u015fit aral\u0131klarla sunar (30 FPS'de 33,3 ms, 60 FPS'de 16,7 ms) ve hareketi daha ak\u0131c\u0131 yapar. FPS'yi art\u0131rmaz. En iyi sonu\u00e7 i\u00e7in VSync ile birlikte kullan\u0131n. Kare olu\u015fturma ile kullan\u0131lamaz.",
+    L"Tek vuruşta öldürme", L"Herhangi bir silah veya bıçakla düşmanları tek vuruşta yener. Oyun sırasında açılıp kapatılabilir.",
+    L"LRT süresi",
 };
 static_assert(sizeof k_str_tr / sizeof k_str_tr[0] == S_COUNT, "k_str_tr: one text per StrId");
 
@@ -2563,9 +2593,12 @@ static const wchar_t* const k_str_ar[] = {
     L"توليد الإطارات",
     L"إيقاف",
     L"FSR 3.1",
-    L"الاختصارات", L"اختصارات اللعبة", L"اختصارات تعمل أثناء اللعب على لوحة المفاتيح ووحدة التحكم.", L"لوحة المفاتيح", L"وحدة التحكم", L"الوظيفة", L"يفتح قائمة خيارات اللعبة (الشاشة، الصوت، SRT، الخروج).", L"يفتح قائمة العناصر لوضع الأسلحة والعناصر في المخزون. فعّلها من %s.", L"يفتح نافذة الخرائط التجريبية للانتقال إلى غرفة. فعّلها من %s.", L"يُظهر لوحة SRT (الصحة والمخزون والأعداء) أو يخفيها.", L"يشغّل خامات التعديل أو يوقفها فورًا.", L"يلتقط صورة للشاشة وتُحفظ في مجلد screenshots بجوار اللعبة.", L"على وحدة التحكم: اضغط أولًا مع الاستمرار على أزرار الكتف الأربعة ثم اضغط الزر المذكور.",
+    L"الاختصارات", L"اختصارات اللعبة", L"اختصارات تعمل أثناء اللعب على لوحة المفاتيح ووحدة التحكم.", L"لوحة المفاتيح", L"وحدة التحكم", L"الوظيفة", L"يفتح قائمة خيارات اللعبة (الشاشة، الصوت، SRT، الخروج).", L"يفتح قائمة العناصر لوضع الأسلحة والعناصر في المخزون. فعّلها من %s.", L"يفتح نافذة الخرائط التجريبية للانتقال إلى غرفة. فعّلها من %s.", L"يُظهر لوحة SRT (الصحة والمخزون والأعداء) أو يخفيها.", L"يشغّل خامات التعديل أو يوقفها فورًا.", L"يلتقط صورة للشاشة وتُحفظ في مجلد screenshots بجوار اللعبة.", L"العودة إلى شاشة العنوان (يطلب التأكيد؛ أثناء اللعب فقط).", L"على وحدة التحكم: اضغط أولًا مع الاستمرار على أزرار الكتف الأربعة ثم اضغط الزر المذكور.",
     L"30 FPS هو الأصلي: نفس تجربة PlayStation 3 حيث تعمل اللعبة بدقة 720p و30 إطارًا في الثانية.", L"\u064a\u064f\u0641\u0639\u0651\u0644 \u0648\u0636\u0639 60 FPS \u0627\u0644\u0631\u0633\u0648\u0645 \u0627\u0644\u0645\u062a\u062d\u0631\u0643\u0629 \u0648\u0627\u0644\u0627\u0646\u062a\u0642\u0627\u0644\u0627\u062a \u0627\u0644\u0633\u0644\u0633\u0629 \u062a\u0644\u0642\u0627\u0626\u064a\u064b\u0627. \u0642\u062f \u064a\u0635\u0644 \u0627\u0644\u0639\u0631\u0636 \u0625\u0644\u0649 120 FPS \u0628\u0627\u0633\u062a\u062e\u062f\u0627\u0645 \u062a\u0648\u0644\u064a\u062f \u0627\u0644\u0625\u0637\u0627\u0631\u0627\u062a FSR 3.1.", L"مع توليد الإطارات (FSR 3.1)، إذا حافظ الحاسوب على 60 FPS يمكن أن تصل اللعبة إلى 120 FPS.",
     L"المزامنة العمودية", L"متوقفة", L"مفعّلة", L"مع المزامنة العمودية لا تتمزق الصورة؛ وإذا لم يحافظ الحاسوب على 60 إطارًا في الثانية فإن بعض الإطارات تنتظر التحديث التالي للشاشة. لا تعمل مع توليد الإطارات.",
+    L"\u0625\u064a\u0642\u0627\u0639 \u0625\u0637\u0627\u0631\u0627\u062a \u062f\u0642\u064a\u0642", L"\u064a\u0639\u0631\u0636 \u0627\u0644\u0625\u064a\u0642\u0627\u0639 \u0627\u0644\u062f\u0642\u064a\u0642 \u0644\u0644\u0625\u0637\u0627\u0631\u0627\u062a \u0643\u0644 \u0625\u0637\u0627\u0631 \u0628\u0641\u0648\u0627\u0635\u0644 \u0632\u0645\u0646\u064a\u0629 \u0645\u062a\u0633\u0627\u0648\u064a\u0629 (33.3 \u0645\u0644\u0644\u064a \u062b\u0627\u0646\u064a\u0629 \u0639\u0646\u062f 30 \u0625\u0637\u0627\u0631\u064b\u0627 \u0641\u064a \u0627\u0644\u062b\u0627\u0646\u064a\u0629\u060c \u064816.7 \u0645\u0644\u0644\u064a \u062b\u0627\u0646\u064a\u0629 \u0639\u0646\u062f 60) \u0644\u062d\u0631\u0643\u0629 \u0623\u0643\u062b\u0631 \u0633\u0644\u0627\u0633\u0629. \u0644\u0627 \u064a\u0632\u064a\u062f \u0639\u062f\u062f \u0627\u0644\u0625\u0637\u0627\u0631\u0627\u062a \u0641\u064a \u0627\u0644\u062b\u0627\u0646\u064a\u0629. \u0627\u0633\u062a\u062e\u062f\u0645\u0647 \u0645\u0639 VSync \u0644\u0644\u062d\u0635\u0648\u0644 \u0639\u0644\u0649 \u0623\u0641\u0636\u0644 \u0646\u062a\u064a\u062c\u0629. \u063a\u064a\u0631 \u0645\u062a\u0627\u062d \u0645\u0639 \u062a\u0648\u0644\u064a\u062f \u0627\u0644\u0625\u0637\u0627\u0631\u0627\u062a.",
+    L"القتل بضربة واحدة", L"يقضي على الأعداء بضربة واحدة بأي سلاح أو سكين. يمكن تشغيله وإيقافه أثناء اللعب.",
+    L"وقت LRT",
 };
 static_assert(sizeof k_str_ar / sizeof k_str_ar[0] == S_COUNT, "k_str_ar: one text per StrId");
 
@@ -2833,9 +2866,12 @@ static const wchar_t* const k_str_zh[] = {
     L"帧生成",
     L"关闭",
     L"FSR 3.1",
-    L"快捷键", L"游戏快捷键", L"游戏中可在键盘和手柄上使用的快捷键。", L"键盘", L"手柄", L"功能", L"打开游戏选项菜单（画面、音频、SRT、退出）。", L"打开物品菜单，把武器和物品放入物品栏。需在“%s”中启用。", L"打开测试地图窗口以前往某个房间。需在“%s”中启用。", L"显示或隐藏 SRT 面板（体力、物品栏和敌人）。", L"立即开启或关闭模组纹理。", L"截图，保存在游戏旁边的 screenshots 文件夹中。", L"手柄：先按住四个肩键，再按所示按键。",
+    L"快捷键", L"游戏快捷键", L"游戏中可在键盘和手柄上使用的快捷键。", L"键盘", L"手柄", L"功能", L"打开游戏选项菜单（画面、音频、SRT、退出）。", L"打开物品菜单，把武器和物品放入物品栏。需在“%s”中启用。", L"打开测试地图窗口以前往某个房间。需在“%s”中启用。", L"显示或隐藏 SRT 面板（体力、物品栏和敌人）。", L"立即开启或关闭模组纹理。", L"截图，保存在游戏旁边的 screenshots 文件夹中。", L"返回标题画面（需确认，仅限游戏进行中）。", L"手柄：先按住四个肩键，再按所示按键。",
     L"30 FPS 是原版：与 PlayStation 3 相同的体验，游戏以 720p、30 FPS 运行。", L"\u9009\u62e960 FPS\u4f1a\u81ea\u52a8\u542f\u7528\u6d41\u7545\u52a8\u753b\u548c\u8fc7\u6e21\u3002\u4f7f\u7528FSR 3.1\u5e27\u751f\u6210\uff0c\u8f93\u51fa\u6700\u9ad8\u53ef\u8fbe120 FPS\u3002", L"开启帧生成（FSR 3.1）后，如果电脑能稳定在 60 FPS，游戏最高可达 120 FPS。",
     L"垂直同步", L"关闭", L"开启", L"开启垂直同步后画面不会撕裂；如果电脑无法保持 60 FPS，部分帧会等待屏幕的下一次刷新。不能与帧生成同时使用。",
+    L"\u7cbe\u51c6\u5e27\u8282\u594f", L"\u7cbe\u51c6\u5e27\u8282\u594f\u4f1a\u4ee5\u5747\u5300\u7684\u95f4\u9694\u8f93\u51fa\u6bcf\u4e00\u5e27(30 FPS \u65f6\u4e3a 33.3 \u6beb\u79d2,60 FPS \u65f6\u4e3a 16.7 \u6beb\u79d2),\u8ba9\u753b\u9762\u8fd0\u52a8\u66f4\u5e73\u6ed1\u3002\u5b83\u4e0d\u4f1a\u63d0\u9ad8 FPS\u3002\u642d\u914d\u5782\u76f4\u540c\u6b65(VSync)\u4f7f\u7528\u6548\u679c\u6700\u4f73\u3002\u542f\u7528\u5e27\u751f\u6210\u65f6\u4e0d\u53ef\u7528\u3002",
+    L"一击必杀", L"使用任何武器或匕首一击击败敌人。可在游戏过程中随时开关。",
+    L"LRT 时间",
 };
 static_assert(sizeof k_str_zh / sizeof k_str_zh[0] == S_COUNT, "k_str_zh: one text per StrId");
 
@@ -3103,9 +3139,12 @@ static const wchar_t* const k_str_ko[] = {
     L"프레임 생성",
     L"끄기",
     L"FSR 3.1",
-    L"단축키", L"게임 단축키", L"플레이 중 키보드와 컨트롤러에서 쓸 수 있는 단축키입니다.", L"키보드", L"컨트롤러", L"기능", L"게임 옵션 메뉴를 엽니다(화면, 오디오, SRT, 종료).", L"아이템 메뉴를 열어 무기와 아이템을 인벤토리에 넣습니다. %s에서 켜세요.", L"테스트 맵 창을 열어 방으로 이동합니다. %s에서 켜세요.", L"SRT 패널(체력, 인벤토리, 적)을 표시하거나 숨깁니다.", L"모드 텍스처를 즉시 켜거나 끕니다.", L"스크린샷을 찍습니다. 게임 옆 screenshots 폴더에 저장됩니다.", L"컨트롤러: 먼저 숄더 버튼 네 개를 누른 채로 표시된 버튼을 누르세요.",
+    L"단축키", L"게임 단축키", L"플레이 중 키보드와 컨트롤러에서 쓸 수 있는 단축키입니다.", L"키보드", L"컨트롤러", L"기능", L"게임 옵션 메뉴를 엽니다(화면, 오디오, SRT, 종료).", L"아이템 메뉴를 열어 무기와 아이템을 인벤토리에 넣습니다. %s에서 켜세요.", L"테스트 맵 창을 열어 방으로 이동합니다. %s에서 켜세요.", L"SRT 패널(체력, 인벤토리, 적)을 표시하거나 숨깁니다.", L"모드 텍스처를 즉시 켜거나 끕니다.", L"스크린샷을 찍습니다. 게임 옆 screenshots 폴더에 저장됩니다.", L"타이틀 화면으로 돌아갑니다(확인 후, 플레이 중에만).", L"컨트롤러: 먼저 숄더 버튼 네 개를 누른 채로 표시된 버튼을 누르세요.",
     L"30 FPS는 원본입니다. 게임이 720p, 30 FPS로 실행되는 PlayStation 3과 같은 경험입니다.", L"60 FPS\ub97c \uc120\ud0dd\ud558\uba74 \ubd80\ub4dc\ub7ec\uc6b4 \uc560\ub2c8\uba54\uc774\uc158\uacfc \uc804\ud658\uc774 \uc790\ub3d9\uc73c\ub85c \uc801\uc6a9\ub429\ub2c8\ub2e4. FSR 3.1 \ud504\ub808\uc784 \uc0dd\uc131\uc73c\ub85c \ucd5c\ub300 120 FPS \ucd9c\ub825\uc774 \uac00\ub2a5\ud569\ub2c8\ub2e4.", L"프레임 생성(FSR 3.1)을 켜면 PC가 60 FPS를 유지할 경우 게임이 최대 120 FPS까지 나올 수 있습니다.",
     L"수직 동기화", L"끔", L"켬", L"수직 동기화를 켜면 화면이 찢어지지 않습니다. PC가 60 FPS를 유지하지 못하면 일부 프레임은 다음 화면 갱신을 기다립니다. 프레임 생성과 함께 사용할 수 없습니다.",
+    L"\uc815\ubc00 \ud504\ub808\uc784 \ud398\uc774\uc2f1", L"\uc815\ubc00 \ud504\ub808\uc784 \ud398\uc774\uc2f1\uc740 \ubaa8\ub4e0 \ud504\ub808\uc784\uc744 \uade0\uc77c\ud55c \uac04\uaca9(30 FPS\uc5d0\uc11c 33.3 ms, 60 FPS\uc5d0\uc11c 16.7 ms)\uc73c\ub85c \ucd9c\ub825\ud574 \uc6c0\uc9c1\uc784\uc744 \ub354 \ubd80\ub4dc\ub7fd\uac8c \ud569\ub2c8\ub2e4. FPS\ub97c \ub192\uc774\uc9c0\ub294 \uc54a\uc2b5\ub2c8\ub2e4. \ucd5c\uc0c1\uc758 \uacb0\uacfc\ub97c \uc704\ud574 VSync\uc640 \ud568\uaed8 \uc0ac\uc6a9\ud558\uc138\uc694. \ud504\ub808\uc784 \uc0dd\uc131\uacfc\ub294 \ud568\uaed8 \uc0ac\uc6a9\ud560 \uc218 \uc5c6\uc2b5\ub2c8\ub2e4.",
+    L"한 방에 처치", L"모든 무기나 나이프로 적을 한 방에 처치합니다. 게임 중 언제든 켜고 끌 수 있습니다.",
+    L"LRT 시간",
 };
 static_assert(sizeof k_str_ko / sizeof k_str_ko[0] == S_COUNT, "k_str_ko: one text per StrId");
 
@@ -3373,9 +3412,12 @@ static const wchar_t* const k_str_ru[] = {
     L"Генерация кадров",
     L"Выкл.",
     L"FSR 3.1",
-    L"Горячие клавиши", L"ГОРЯЧИЕ КЛАВИШИ ИГРЫ", L"Сочетания, которые работают во время игры на клавиатуре и геймпаде.", L"Клавиатура", L"Геймпад", L"Действие", L"Открывает меню настроек игры (экран, звук, SRT, выход).", L"Открывает меню предметов, чтобы положить оружие и предметы в инвентарь. Включите в разделе «%s».", L"Открывает окно тестовых карт, чтобы перейти в комнату. Включите в разделе «%s».", L"Показывает или скрывает панель SRT (здоровье, инвентарь и враги).", L"Сразу включает или выключает текстуры мода.", L"Делает скриншот; он сохраняется в папку screenshots рядом с игрой.", L"На геймпаде: сначала зажмите четыре плечевые кнопки, затем нажмите указанную кнопку.",
+    L"Горячие клавиши", L"ГОРЯЧИЕ КЛАВИШИ ИГРЫ", L"Сочетания, которые работают во время игры на клавиатуре и геймпаде.", L"Клавиатура", L"Геймпад", L"Действие", L"Открывает меню настроек игры (экран, звук, SRT, выход).", L"Открывает меню предметов, чтобы положить оружие и предметы в инвентарь. Включите в разделе «%s».", L"Открывает окно тестовых карт, чтобы перейти в комнату. Включите в разделе «%s».", L"Показывает или скрывает панель SRT (здоровье, инвентарь и враги).", L"Сразу включает или выключает текстуры мода.", L"Делает скриншот; он сохраняется в папку screenshots рядом с игрой.", L"Возврат на титульный экран (с подтверждением; только во время игры).", L"На геймпаде: сначала зажмите четыре плечевые кнопки, затем нажмите указанную кнопку.",
     L"30 FPS — оригинал: тот же опыт, что на PlayStation 3, где игра идёт в 720p при 30 FPS.", L"60 FPS \u0430\u0432\u0442\u043e\u043c\u0430\u0442\u0438\u0447\u0435\u0441\u043a\u0438 \u0432\u043a\u043b\u044e\u0447\u0430\u0435\u0442 \u043f\u043b\u0430\u0432\u043d\u044b\u0435 \u0430\u043d\u0438\u043c\u0430\u0446\u0438\u0438 \u0438 \u043f\u0435\u0440\u0435\u0445\u043e\u0434\u044b. \u0413\u0435\u043d\u0435\u0440\u0430\u0446\u0438\u044f \u043a\u0430\u0434\u0440\u043e\u0432 FSR 3.1 \u043f\u043e\u0437\u0432\u043e\u043b\u044f\u0435\u0442 \u0432\u044b\u0432\u043e\u0434\u0438\u0442\u044c \u0434\u043e 120 FPS.", L"С генерацией кадров (FSR 3.1), если ПК держит 60 FPS, игра может достигать 120 FPS.",
     L"VSync", L"Выкл.", L"Вкл.", L"С VSync изображение не разрывается; если ПК не держит 60 FPS, некоторые кадры ждут следующего обновления экрана. Не работает вместе с генерацией кадров.",
+    L"\u0422\u043e\u0447\u043d\u044b\u0439 \u0442\u0435\u043c\u043f \u043a\u0430\u0434\u0440\u043e\u0432", L"\u0422\u043e\u0447\u043d\u044b\u0439 \u0442\u0435\u043c\u043f \u043a\u0430\u0434\u0440\u043e\u0432 \u0432\u044b\u0434\u0430\u0451\u0442 \u043a\u0430\u0436\u0434\u044b\u0439 \u043a\u0430\u0434\u0440 \u0447\u0435\u0440\u0435\u0437 \u0440\u0430\u0432\u043d\u044b\u0435 \u043f\u0440\u043e\u043c\u0435\u0436\u0443\u0442\u043a\u0438 (33,3 \u043c\u0441 \u043f\u0440\u0438 30 FPS, 16,7 \u043c\u0441 \u043f\u0440\u0438 60 FPS), \u0434\u0435\u043b\u0430\u044f \u0434\u0432\u0438\u0436\u0435\u043d\u0438\u0435 \u043f\u043b\u0430\u0432\u043d\u0435\u0435. FPS \u043e\u043d \u043d\u0435 \u043f\u043e\u0432\u044b\u0448\u0430\u0435\u0442. \u0414\u043b\u044f \u043b\u0443\u0447\u0448\u0435\u0433\u043e \u0440\u0435\u0437\u0443\u043b\u044c\u0442\u0430\u0442\u0430 \u0438\u0441\u043f\u043e\u043b\u044c\u0437\u0443\u0439\u0442\u0435 \u0432\u043c\u0435\u0441\u0442\u0435 \u0441 VSync. \u041d\u0435\u0434\u043e\u0441\u0442\u0443\u043f\u043d\u043e \u043f\u0440\u0438 \u0433\u0435\u043d\u0435\u0440\u0430\u0446\u0438\u0438 \u043a\u0430\u0434\u0440\u043e\u0432.",
+    L"Убийство с одного удара", L"Уничтожает врагов с одного попадания любым оружием или ножом. Можно включать и выключать во время игры.",
+    L"Время LRT",
 };
 static_assert(sizeof k_str_ru / sizeof k_str_ru[0] == S_COUNT, "k_str_ru: one text per StrId");
 
@@ -3409,7 +3451,7 @@ static const wchar_t* const k_original_language_text[LANG_COUNT][4] = {
 
 // Order matches Lang and Enhancement.
 inline const wchar_t* enhancement_text(int language,int option,bool description) {
-    /* fork: option 6, start the game directly (its own table, in Lang order) */
+    /* fork: option 9 (E_DIRECT), start the game directly (its own table, in Lang order) */
     static const wchar_t* const direct[LANG_COUNT][2]={
         {L"Iniciar o jogo diretamente",L"Não mostra o launcher ao abrir; segure Shift ao abrir para vê-lo. Insert ou F5 no jogo o abre."},
         {L"Start the game directly",L"Skip the launcher at startup; hold Shift while opening to show it. Insert or F5 in game opens it."},
@@ -3425,8 +3467,8 @@ inline const wchar_t* enhancement_text(int language,int option,bool description)
         {L"게임 바로 시작",L"시작할 때 런처를 건너뜁니다. 표시하려면 Shift를 누른 채 여세요. 게임 중 Insert 또는 F5로 엽니다."},
         {L"Сразу запускать игру",L"Не показывает лаунчер при запуске; удерживайте Shift, чтобы его открыть. В игре — Insert или F5."},
     };
-    if(option==6){if(language<0||language>=LANG_COUNT)language=LANG_EN;return direct[language][description];}
-    static const wchar_t* const texts[LANG_COUNT][6][2]={
+    if(option==9){if(language<0||language>=LANG_COUNT)language=LANG_EN;return direct[language][description];}
+    static const wchar_t* const texts[LANG_COUNT][9][2]={
         {
             {L"Animações suaves a 60 FPS",L"Câmeras, personagens, objetos e cenas. Selecione também 60 FPS."},
             {L"Confirmação aprimorada",L"Preserva toques curtos e permite confirmar textos enquanto corre e na tela inicial. Reinicie o jogo."},
@@ -3434,6 +3476,9 @@ inline const wchar_t* enhancement_text(int language,int option,bool description)
             {L"Profundidade de campo",L"Remove o desfoque de profundidade original."},
             {L"Contador de munição legível",L"Exibe munição carregada e reserva abaixo da arma. Reinicie o jogo."},
             {L"Ocultar launcher ao jogar",L"Oculta ao jogar ou retomar. As configurações continuam acessíveis; reaparece ao sair."},
+            {L"Pular animações de elevadores e submarino",L"Você chega direto ao destino sem esperar a cena dos elevadores e do submarino. Reinicie o jogo."},
+            {L"Inventário mais rápido",L"Reduz o atraso do direcional no inventário, baú de itens, mapa e arquivos, deixando a troca de slots mais rápida e responsiva. Reinicie o jogo."},
+            {L"Abrir portas segurando o botão de Ação (RE3 Clássico)",L"Mantenha o botão de Ação pressionado para abrir portas normais ao encostar nelas, como no RE3 Clássico. Não afeta itens nem cutscenes. Reinicie o jogo."},
         },
         {
             {L"Smooth 60 FPS animation",L"Cameras, actors, objects and cutscenes. Also select 60 FPS."},
@@ -3442,6 +3487,9 @@ inline const wchar_t* enhancement_text(int language,int option,bool description)
             {L"Depth of field",L"Remove the original depth-of-field blur."},
             {L"Readable ammunition counter",L"Show loaded rounds and carried reserve below the weapon. Restart the game."},
             {L"Hide launcher while playing",L"Hide on Play or Resume. Settings remain accessible; the launcher returns after exiting."},
+            {L"Skip elevator and submarine animations",L"Arrive straight at the destination without waiting for elevator, lift, or submarine rides. Restart the game."},
+            {L"Faster inventory",L"Reduces directional input delay in the inventory, item box, map, and files for faster, more responsive slot navigation. Restart the game."},
+            {L"Hold the Action button to open doors (RE3 Classic)",L"Hold the Action button to open normal doors on contact, like in RE3 Classic. Does not affect items or cutscenes. Restart the game."},
         },
         {
             {L"Animaciones fluidas a 60 FPS",L"Cámaras, personajes, objetos y escenas. Selecciona también 60 FPS."},
@@ -3450,6 +3498,9 @@ inline const wchar_t* enhancement_text(int language,int option,bool description)
             {L"Profundidad de campo",L"Elimina el desenfoque de profundidad original."},
             {L"Contador de munición legible",L"Muestra la munición cargada y la reserva bajo el arma. Reinicia el juego."},
             {L"Ocultar launcher al jugar",L"Se oculta al jugar o reanudar. Los ajustes siguen accesibles; reaparece al salir."},
+            {L"Omitir animaciones de ascensores y submarino",L"Llegas directo al destino sin esperar las escenas de los ascensores y del submarino. Reinicia el juego."},
+            {L"Inventario más rápido",L"Reduce el retraso direccional en el inventario, baúl de objetos, mapa y archivos, haciendo más ágil el cambio de espacios. Reinicia el juego."},
+            {L"Abrir puertas manteniendo el botón de Acción (RE3 Clásico)",L"Mantén pulsado el botón de Acción para abrir puertas normales al acercarte, como en RE3 Clásico. No afecta objetos ni escenas. Reinicia el juego."},
         },
         {
             {L"滑らかな60 FPSアニメーション",L"カメラ、キャラクター、オブジェクト、イベントシーン。フレーム上限も60 FPSに設定してください。"},
@@ -3458,6 +3509,9 @@ inline const wchar_t* enhancement_text(int language,int option,bool description)
             {L"被写界深度",L"元の被写界深度によるぼかしを除去します。"},
             {L"見やすい弾数表示",L"装填済みの弾数と所持する予備弾数を武器の下に表示します。ゲームの再起動が必要です。"},
             {L"プレイ中はランチャーを隠す",L"開始・再開時に非表示にします。設定は引き続き開けます。終了後に再表示されます。"},
+            {L"エレベーターと潜水艇の移動演出をスキップ",L"エレベーターや潜水艇の移動シーンを待たずに目的地へ直接到着します。ゲームの再起動が必要です。"},
+            {L"インベントリ操作の高速化",L"インベントリ、アイテムボックス、マップ、ファイルでの方向入力の遅延を抑え、スロット移動をより素早く快適にします。ゲームの再起動が必要です。"},
+            {L"アクションボタン長押しでドアを開ける（初代RE3風）",L"アクションボタンを押し続けるだけで通常のドアを自動で開けます（初代RE3風）。アイテムやイベントには影響しません。ゲームの再起動が必要です。"},
         },
         {
             {L"Animations fluides à 60 FPS",L"Caméras, personnages, objets et cinématiques. Sélectionnez aussi 60 FPS."},
@@ -3466,6 +3520,9 @@ inline const wchar_t* enhancement_text(int language,int option,bool description)
             {L"Profondeur de champ",L"Supprime le flou de profondeur de champ d’origine."},
             {L"Compteur de munitions lisible",L"Affiche les munitions chargées et la réserve sous l’arme. Redémarrez le jeu."},
             {L"Masquer le lanceur en jouant",L"Masqué au lancement et à la reprise. Les réglages restent accessibles ; il revient après la fermeture du jeu."},
+            {L"Passer les animations d’ascenseurs et du sous-marin",L"Arrivez directement à destination sans attendre les trajets des ascenseurs et du sous-marin. Redémarrez le jeu."},
+            {L"Inventaire plus rapide",L"Réduit le délai directionnel dans l’inventaire, le coffre, la carte et les documents pour une navigation plus réactive. Redémarrez le jeu."},
+            {L"Ouvrir les portes en maintenant le bouton Action (RE3 Classique)",L"Maintenez le bouton Action pour ouvrir automatiquement les portes normales au contact, comme dans RE3 Classique. N’affecte pas les objets ni les cinématiques. Redémarrez le jeu."},
         },
         {
             {L"Flüssige 60-FPS-Animationen",L"Kamera, Figuren, Objekte und Zwischensequenzen. Zusätzlich 60 FPS auswählen."},
@@ -3474,6 +3531,9 @@ inline const wchar_t* enhancement_text(int language,int option,bool description)
             {L"Tiefenunschärfe",L"Den ursprünglichen Tiefenunschärfeeffekt entfernen."},
             {L"Lesbare Munitionsanzeige",L"Geladene Munition und mitgeführte Reserve unter der Waffe anzeigen. Spielneustart nötig."},
             {L"Launcher beim Spielen ausblenden",L"Beim Starten und Fortsetzen ausblenden. Einstellungen bleiben erreichbar; nach Spielende erscheint er wieder."},
+            {L"Aufzug- und U-Boot-Animationen überspringen",L"Komme direkt am Ziel an, ohne auf die Fahrten der Aufzüge und des U-Boots zu warten. Spielneustart nötig."},
+            {L"Schnelleres Inventar",L"Verringert die Eingabeverzögerung in Inventar, Objektbox, Karte und Akten für schnellere, direktere Slot-Navigation. Spielneustart nötig."},
+            {L"Türen durch Halten der Aktionstaste öffnen (RE3 Classic)",L"Halte die Aktionstaste gedrückt, um normale Türen bei Kontakt automatisch zu öffnen, wie in RE3 Classic. Betrifft keine Gegenstände oder Szenen. Spielneustart nötig."},
         },
         {
             {L"Animazioni fluide a 60 FPS",L"Telecamere, personaggi, oggetti e filmati di gioco. Seleziona anche 60 FPS."},
@@ -3482,6 +3542,9 @@ inline const wchar_t* enhancement_text(int language,int option,bool description)
             {L"Profondità di campo",L"Rimuove la sfocatura della profondità di campo originale."},
             {L"Contatore munizioni leggibile",L"Mostra munizioni caricate e riserva sotto l’arma. Riavvia il gioco."},
             {L"Nascondi launcher durante il gioco",L"Si nasconde all’avvio e alla ripresa. Le impostazioni restano accessibili; riappare all’uscita."},
+            {L"Salta le animazioni di ascensori e sottomarino",L"Arrivi direttamente a destinazione senza aspettare i viaggi di ascensori e sottomarino. Riavvia il gioco."},
+            {L"Inventario più veloce",L"Riduce il ritardo direzionale in inventario, baule, mappa e file, rendendo il cambio di slot più rapido e reattivo. Riavvia il gioco."},
+            {L"Apri le porte tenendo premuto il tasto Azione (RE3 Classico)",L"Tieni premuto il tasto Azione per aprire automaticamente le porte normali al contatto, come in RE3 Classico. Non influisce su oggetti o filmati. Riavvia il gioco."},
         },
         {
             {L"Płynne animacje 60 FPS",L"Kamery, postacie, obiekty i przerywniki. Wybierz również 60 FPS."},
@@ -3490,6 +3553,9 @@ inline const wchar_t* enhancement_text(int language,int option,bool description)
             {L"Głębia ostrości",L"Usuwa oryginalne rozmycie głębi ostrości."},
             {L"Czytelny licznik amunicji",L"Pokazuje załadowaną amunicję i zapas pod bronią. Uruchom grę ponownie."},
             {L"Ukryj launcher podczas gry",L"Ukrywa przy starcie i wznowieniu. Ustawienia pozostają dostępne; launcher wraca po wyjściu."},
+            {L"Pomiń animacje wind i łodzi podwodnej",L"Trafiasz od razu do celu bez czekania na jazdy windami i rejs łodzią podwodną. Uruchom grę ponownie."},
+            {L"Szybszy ekwipunek",L"Zmniejsza opóźnienie kierunkowe w ekwipunku, skrzyni, mapie i aktach, przyspieszając i usprawniając nawigację. Uruchom grę ponownie."},
+            {L"Otwieraj drzwi przytrzymując przycisk Akcji (RE3 Classic)",L"Przytrzymaj przycisk Akcji, aby automatycznie otwierać zwykłe drzwi po podejściu, jak w RE3 Classic. Nie dotyczy przedmiotów ani przerywników. Uruchom grę ponownie."},
         },
         {
             {L"Akıcı 60 FPS animasyonlar",L"Kameralar, karakterler, nesneler ve ara sahneler. Ayrıca 60 FPS seçin."},
@@ -3498,6 +3564,9 @@ inline const wchar_t* enhancement_text(int language,int option,bool description)
             {L"Alan derinliği",L"Orijinal alan derinliği bulanıklığını kaldırır."},
             {L"Okunaklı mühimmat sayacı",L"Silahtaki mühimmatı ve taşınan yedeği silahın altında gösterir. Oyunu yeniden başlatın."},
             {L"Oynarken başlatıcıyı gizle",L"Başlatırken ve devam ederken gizlenir. Ayarlar erişilebilir kalır; çıkışta yeniden görünür."},
+            {L"Asansör ve denizaltı animasyonlarını atla",L"Asansör ve denizaltı sahnelerini beklemeden doğrudan hedefe varırsınız. Oyunu yeniden başlatın."},
+            {L"Daha hızlı envanter",L"Envanter, eşya sandığı, harita ve dosyalardaki yön gecikmesini azaltarak slot geçişlerini daha hızlı ve akıcı yapar. Oyunu yeniden başlatın."},
+            {L"Eylem tuşunu basılı tutarak kapı aç (Klasik RE3)",L"Klasik RE3’teki gibi normal kapıları dokununca otomatik açmak için Eylem tuşunu basılı tutun. Eşyaları ve ara sahneleri etkilemez. Oyunu yeniden başlatın."},
         },
         {
             {L"حركة سلسة بمعدل 60 FPS",L"الكاميرات والشخصيات والعناصر والمشاهد. اختر أيضًا حد 60 FPS."},
@@ -3506,6 +3575,9 @@ inline const wchar_t* enhancement_text(int language,int option,bool description)
             {L"عمق المجال",L"يزيل ضبابية عمق المجال الأصلية."},
             {L"عداد ذخيرة واضح",L"يعرض الذخيرة المحشوة والاحتياطية أسفل السلاح. أعد تشغيل اللعبة."},
             {L"إخفاء المشغّل أثناء اللعب",L"يختفي عند البدء والاستئناف. تبقى الإعدادات متاحة ويظهر مجددًا بعد الخروج."},
+            {L"تخطي رسوم المصاعد والغواصة",L"تصل مباشرة إلى الوجهة دون انتظار مشاهد المصاعد والغواصة. أعد تشغيل اللعبة."},
+            {L"مخزون أسرع",L"يقلّل تأخير الاتجاهات في المخزون وصندوق العناصر والخريطة والملفات لتنقل أسرع وأكثر استجابة. أعد تشغيل اللعبة."},
+            {L"فتح الأبواب بالضغط المطوّل على زر الإجراء (RE3 الكلاسيكية)",L"اضغط مع الاستمرار على زر الإجراء لفتح الأبواب العادية تلقائيًا عند الاقتراب، مثل RE3 الكلاسيكية. لا يؤثر على العناصر أو المشاهد. أعد تشغيل اللعبة."},
         },
         {
             {L"流畅的60 FPS动画",L"摄像机、角色、物件和即时演算过场。请同时将帧率上限设为60 FPS。"},
@@ -3514,6 +3586,9 @@ inline const wchar_t* enhancement_text(int language,int option,bool description)
             {L"景深",L"移除原版景深模糊效果。"},
             {L"清晰的弹药计数",L"在武器下方显示已装填弹药和携带的备用弹药。需要重启游戏。"},
             {L"游戏时隐藏启动器",L"开始或继续游戏时隐藏。仍可打开设置，退出游戏后会重新显示。"},
+            {L"跳过电梯和潜艇动画",L"无需等待电梯和潜艇的过场行程，直接到达目的地。需要重启游戏。"},
+            {L"更快的物品栏",L"减少物品栏、储物箱、地图和文件中的方向键延迟，让格子切换更加迅速灵敏。需要重启游戏。"},
+            {L"按住动作键自动开门（经典版 RE3）",L"像经典版 RE3 一样，按住动作键靠近普通门即可自动开门。不影响拾取物品或过场剧情。需要重启游戏。"},
         },
         {
             {L"부드러운 60 FPS 애니메이션",L"카메라, 캐릭터, 사물 및 실시간 컷신. 프레임 제한도 60 FPS로 설정하세요."},
@@ -3522,6 +3597,9 @@ inline const wchar_t* enhancement_text(int language,int option,bool description)
             {L"피사계 심도",L"원래의 피사계 심도 흐림 효과를 제거합니다."},
             {L"읽기 쉬운 탄약 표시",L"무기 아래에 장전된 탄약과 소지한 예비 탄약을 표시합니다. 게임을 재시작하세요."},
             {L"플레이 중 런처 숨기기",L"시작하거나 재개할 때 숨깁니다. 설정은 계속 열 수 있으며 게임 종료 후 다시 표시됩니다."},
+            {L"엘리베이터 및 잠수정 애니메이션 건너뛰기",L"엘리베이터와 잠수정 이동 장면을 기다리지 않고 바로 목적지에 도착합니다. 게임을 재시작하세요."},
+            {L"더 빠른 인벤토리",L"인벤토리, 아이템 박스, 지도, 파일에서 방향 입력 지연을 줄여 슬롯 이동을 더 빠르고 쾌적하게 만듭니다. 게임을 재시작하세요."},
+            {L"액션 버튼을 길게 눌러 문 열기 (클래식 RE3)",L"클래식 RE3처럼 액션 버튼을 누른 채 일반 문에 다가가면 자동으로 엽니다. 아이템이나 컷신에는 영향을 주지 않습니다. 게임을 재시작하세요."},
         },
         {
             {L"Плавные анимации 60 FPS",L"Камеры, персонажи, объекты и игровые сцены. Также выберите 60 FPS."},
@@ -3530,6 +3608,9 @@ inline const wchar_t* enhancement_text(int language,int option,bool description)
             {L"Глубина резкости",L"Убирает исходное размытие глубины резкости."},
             {L"Читаемый счётчик патронов",L"Показывает заряженные патроны и запас под оружием. Перезапустите игру."},
             {L"Скрывать лаунчер во время игры",L"Скрывает при запуске и продолжении. Настройки остаются доступны; после выхода лаунчер возвращается."},
+            {L"Пропуск анимаций лифтов и подлодки",L"Вы сразу оказываетесь на месте, не дожидаясь сцен поездок на лифтах и подлодке. Перезапустите игру."},
+            {L"Более быстрый инвентарь",L"Уменьшает задержку крестовины в инвентаре, сундуке, карте и файлах, делая навигацию быстрее и отзывчивее. Перезапустите игру."},
+            {L"Открывать двери удержанием кнопки Действия (классическая RE3)",L"Удерживайте кнопку Действия, чтобы автоматически открывать обычные двери при касании, как в классической RE3. Не влияет на предметы и катсцены. Перезапустите игру."},
         },
     };
     if(language<0||language>=LANG_COUNT)language=LANG_EN;

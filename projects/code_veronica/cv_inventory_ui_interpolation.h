@@ -32,19 +32,29 @@ struct Sprite {
     std::vector<uint32_t> xyzw,rgba,tex;
     int previous=-1;
 };
-// Equipment can change without a new tab or selected item. Cut that boundary
-// before borrowing geometry from the previous owner of the blue panels.
+// Any inventory slot change (equip, combine, use, discard, item box transfer)
+// shifts sprite draw order even when tab and cursor stay the same. Hash all 16
+// inventory words for the active character so that boundary cuts cleanly.
 using Selection=std::array<uint32_t,4>;
 inline Selection selection_state(){
     const uint32_t character=vm_read8(CV_SRT_CHARACTER);
+    uint32_t inv_hash=0xFFFFFFFFu;
+    if(character<4){
+        inv_hash=2166136261u;
+        const uint32_t base=CV_SRT_INVENTORY+character*0x40;
+        for(unsigned i=0;i<16;i++){
+            inv_hash^=vm_read32(base+i*4);
+            inv_hash*=16777619u;
+        }
+    }
     return {vm_read32(CV_SCENE_INVENTORY+0x44),vm_read32(CV_SCENE_INVENTORY+0x54),
-        character,character<4?vm_read32(CV_SRT_INVENTORY+character*0x40):0xFFFFFFFFu};
+        character,inv_hash};
 }
-struct Frame {uint32_t system=0,object=0;Selection selection{};std::vector<Sprite> sprites;};
+struct Frame {uint32_t system=0,object=0;Selection selection{};std::map<DrawRole,uint32_t> role_counts;std::vector<Sprite> sprites;};
 inline Frame current,previous;
 inline bool borrowed=false;
 inline unsigned captures=0;
-inline bool enabled() {const char* e=std::getenv("CV_INVENTORY_UI_SMOOTH");return e&&!std::strcmp(e,"1");}
+inline bool enabled() {static const bool v=[]{const char* e=std::getenv("CV_INVENTORY_UI_SMOOTH");return e&&!std::strcmp(e,"1");}();return v;}
 inline bool range(uint32_t p,uint32_t n) {return p>=0x10000&&p<0xBFFFF000u&&n<=0xBFFFF000u-p&&(p&3)==0;}
 inline float real(uint32_t w) {float f;std::memcpy(&f,&w,4);return f;}
 inline uint32_t word(float f) {uint32_t w;std::memcpy(&w,&f,4);return w;}
@@ -80,6 +90,7 @@ inline void capture() {
     Frame next;next.system=vm_read32(CV_SCENE_SYSTEM);next.object=vm_read32(CV_SCENE_RENDER);
     if(!range(next.object,0x100)){reset();return;}
     next.selection=selection_state();
+    next.role_counts=draw_counts;
     constexpr uint32_t counts[]={0xC4,0xD8,0xEC};
     unsigned vertices=0;
     for(unsigned group=0;group<3;group++) {
@@ -98,13 +109,16 @@ inline void capture() {
                !range(s.colors,4*s.count)||!range(s.uv,8*s.count))continue;
             vertices+=s.count;if(vertices>16384){reset();return;}
             for(unsigned j=0;j<6;j++)s.state[j]=vm_read32(s.command+0x10+4*j);
+            s.xyzw.reserve(s.count*4);
             bool valid=true;
             for(unsigned j=0;j<s.count*4;j++) {
                 auto v=vm_read32(s.positions+4*j);s.xyzw.push_back(v);
                 if(j%4<2&&(!std::isfinite(real(v))||std::abs(real(v))>16384))valid=false;
             }
             if(!valid)continue;
+            s.rgba.reserve(s.count);
             for(unsigned j=0;j<s.count;j++)s.rgba.push_back(vm_read32(s.colors+4*j));
+            s.tex.reserve(s.count*2);
             for(unsigned j=0;j<s.count*2;j++)s.tex.push_back(vm_read32(s.uv+4*j));
             next.sprites.push_back(std::move(s));
         }
@@ -113,30 +127,51 @@ inline void capture() {
     unsigned matched=0,moving=0;
     // Match the ORIGINAL draw role, not a screen-space neighbor or transient
     // list index. A changing glyph/icon can no longer disable a whole panel.
-    std::map<DrawId,size_t> identities;
+    std::vector<std::pair<DrawId,size_t>> identities;
     if(previous.system==current.system&&previous.object==current.object&&
-       previous.selection==current.selection)
-        for(size_t i=0;i<previous.sprites.size();i++)identities.emplace(previous.sprites[i].id,i);
+       previous.selection==current.selection){
+        identities.reserve(previous.sprites.size());
+        for(size_t i=0;i<previous.sprites.size();i++)identities.emplace_back(previous.sprites[i].id,i);
+        std::sort(identities.begin(),identities.end(),[](const auto& a,const auto& b){return a.first<b.first;});
+    }
     for(auto& s:current.sprites) {
-        const auto found=identities.find(s.id);if(found==identities.end())continue;
+        DrawRole role{};std::copy(s.id.begin(),s.id.begin()+6,role.begin());
+        const auto cur_rc=current.role_counts.find(role),prev_rc=previous.role_counts.find(role);
+        if(cur_rc==current.role_counts.end()||prev_rc==previous.role_counts.end()||cur_rc->second!=prev_rc->second)continue;
+        const auto found=std::lower_bound(identities.begin(),identities.end(),s.id,
+            [](const auto& a,const DrawId& b){return a.first<b;});
+        if(found==identities.end()||found->first!=s.id)continue;
         const auto& p=previous.sprites[found->second];
         if((p.key>>16)!=(s.key>>16)||p.count!=s.count||p.state!=s.state||p.tex!=s.tex)continue;
         bool valid=true,changed=p.rgba!=s.rgba;
+        double max_delta=0.0;
+        double pmin[2]={1e9,1e9},pmax[2]={-1e9,-1e9},smin[2]={1e9,1e9},smax[2]={-1e9,-1e9};
         for(unsigned v=0;v<s.count;v++) {
             for(unsigned k=0;k<2;k++) {
-                const double delta=real(s.xyzw[4*v+k])-real(p.xyzw[4*v+k]);
-                if(std::abs(delta)>128)valid=false;
-                if(std::abs(delta)>0.001)changed=true;
+                const double pv=real(p.xyzw[4*v+k]),sv=real(s.xyzw[4*v+k]);
+                const double delta=std::abs(sv-pv);
+                if(delta>44.0)valid=false;
+                if(delta>max_delta)max_delta=delta;
+                if(delta>0.001)changed=true;
+                if(pv<pmin[k])pmin[k]=pv;
+                if(pv>pmax[k])pmax[k]=pv;
+                if(sv<smin[k])smin[k]=sv;
+                if(sv>smax[k])smax[k]=sv;
             }
-            // Original draw identity permits scaling and panel deformation;
+            // Original draw identity permits smooth motion;
             // depth and homogeneous terms retain their original ownership.
             if(p.xyzw[4*v+2]!=s.xyzw[4*v+2]||p.xyzw[4*v+3]!=s.xyzw[4*v+3])valid=false;
         }
-        if(valid){s.previous=int(found->second);++matched;if(changed)++moving;}
+        if(std::abs((smax[0]-smin[0])-(pmax[0]-pmin[0]))>24.0||
+           std::abs((smax[1]-smin[1])-(pmax[1]-pmin[1]))>24.0)valid=false;
+        if(p.rgba!=s.rgba&&max_delta>16.0)valid=false;
+        if(valid){++matched;if(changed){s.previous=int(found->second);++moving;}}
     }
+#ifndef CV_DISTRIBUTION
     static unsigned moving_reports=0;
     if(captures++%150==0||(moving&&moving_reports++<8))
         std::fprintf(stderr,"[INVENTORY-UI] origin-v5 sprites=%zu paired=%u animated=%u registered=%zu; mode=%08X item=%08X character=%u equipped=%u; logic unchanged at 30 Hz\n",current.sprites.size(),matched,moving,draw_ids.size(),current.selection[0],current.selection[1],current.selection[2],current.selection[3]);
+#endif
 }
 
 inline uint32_t color(uint32_t a,uint32_t b,float t) {

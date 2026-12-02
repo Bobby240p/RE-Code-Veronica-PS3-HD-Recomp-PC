@@ -211,6 +211,32 @@ if(PORT_ENABLE_SPU)
         # page a few thousand iterations in.
         list(APPEND SPU_SOURCES ${SPU_LIFTED}
              "${PS3RECOMP_DIR}/runtime/spu/spu_dispatch_mt.c")
+        # Build-local SPU trampoline elimination + superblock stitching for spu_0009 (graphics) and spu_0022 (audio)
+        foreach(SPU_OPT_IMG IN ITEMS spu_0009_at_00940C00 spu_0022_at_00A2ED80)
+            set(SPU_IMG_ORIG "${SPU_DIR}/${SPU_OPT_IMG}/spu_recomp.c")
+            if(EXISTS "${SPU_IMG_ORIG}")
+                find_package(Python3 COMPONENTS Interpreter REQUIRED)
+                set(SPU_IMG_OPT "${CMAKE_CURRENT_BINARY_DIR}/spu_opt/${SPU_OPT_IMG}/spu_recomp.c")
+                set(SPU_IMG_EXTRA "")
+                if(SPU_OPT_IMG STREQUAL "spu_0022_at_00A2ED80")
+                    set(SPU_IMG_EXTRA "--allow-irq")
+                endif()
+                add_custom_command(
+                    OUTPUT "${SPU_IMG_OPT}"
+                    COMMAND "${Python3_EXECUTABLE}" -I
+                            "${CMAKE_CURRENT_SOURCE_DIR}/tools/cv_spu_fast.py"
+                            --input "${SPU_IMG_ORIG}"
+                            --output "${SPU_IMG_OPT}"
+                            --prefix "${SPU_OPT_IMG}"
+                            ${SPU_IMG_EXTRA}
+                    DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/tools/cv_spu_fast.py"
+                            "${SPU_IMG_ORIG}"
+                    COMMENT "Optimizing SPU ${SPU_OPT_IMG} (superblock + musttail + inline drain)"
+                    VERBATIM)
+                list(REMOVE_ITEM SPU_SOURCES "${SPU_IMG_ORIG}")
+                list(APPEND SPU_SOURCES "${SPU_IMG_OPT}")
+            endif()
+        endforeach()
         # Generated beside the lift; each is present only once its generator
         # has been run, so each is included only if it is actually here.
         foreach(gen IN ITEMS spu_workloads.c jobmods_register.c taskset_policy_bytes.c)
@@ -298,7 +324,7 @@ if(WIN32)
             COMMAND "${Python3_EXECUTABLE}" "${CV_MENU_HOOK_SCRIPT}"
                     --input "${CV_MENU_UNIT}" --output "${CV_MENU_PATCHED}" --region "${CV_REGION_LC}"
             DEPENDS "${CV_MENU_UNIT}" "${CV_MENU_HOOK_SCRIPT}" "${PS3RECOMP_DIR}/tools/cv_native_menu_hooks.py" VERBATIM)
-        list(REMOVE_ITEM RECOMP_SOURCES "${CV_MENU_UNIT}")
+        list(REMOVE_ITEM RECOMP_SOURCES "${CV_MENU_UNIT}" "${RECOMP_DIR}/${CV_MENU_UNIT_NAME}")
         list(APPEND RECOMP_SOURCES "${CV_MENU_PATCHED}")
     endforeach()
 endif()
@@ -370,19 +396,22 @@ endif()
 # draws a plain banner and the exe keeps the default icon.
 if(WIN32)
     set(CV_MENU_SOURCE native_pc_menu.cpp)
+    # Native zlib 1.3.2 (used by cv_fast_door.cpp inflate and appearance tools).
+    add_library(cv_appearance_zlib STATIC
+        "${PS3RECOMP_DIR}/third_party/zlib/adler32.c"
+        "${PS3RECOMP_DIR}/third_party/zlib/compress.c"
+        "${PS3RECOMP_DIR}/third_party/zlib/crc32.c"
+        "${PS3RECOMP_DIR}/third_party/zlib/deflate.c"
+        "${PS3RECOMP_DIR}/third_party/zlib/inffast.c"
+        "${PS3RECOMP_DIR}/third_party/zlib/inflate.c"
+        "${PS3RECOMP_DIR}/third_party/zlib/inftrees.c"
+        "${PS3RECOMP_DIR}/third_party/zlib/trees.c"
+        "${PS3RECOMP_DIR}/third_party/zlib/zutil.c")
+    target_include_directories(cv_appearance_zlib PUBLIC "${PS3RECOMP_DIR}/third_party/zlib")
+    target_compile_definitions(cv_appearance_zlib PRIVATE _CRT_SECURE_NO_WARNINGS)
+    target_link_libraries(${PROJECT_NAME} PRIVATE cv_appearance_zlib)
     if(CV_APPEARANCE OR CV_CHARACTERS)
         set(CV_MENU_SOURCE cv_appearance_menu.cpp)
-        # Only the encoder is used; decoding remains in the bounded ARC reader.
-        add_library(cv_appearance_zlib STATIC
-            "${PS3RECOMP_DIR}/third_party/zlib/adler32.c"
-            "${PS3RECOMP_DIR}/third_party/zlib/compress.c"
-            "${PS3RECOMP_DIR}/third_party/zlib/crc32.c"
-            "${PS3RECOMP_DIR}/third_party/zlib/deflate.c"
-            "${PS3RECOMP_DIR}/third_party/zlib/trees.c"
-            "${PS3RECOMP_DIR}/third_party/zlib/zutil.c")
-        target_include_directories(cv_appearance_zlib PUBLIC "${PS3RECOMP_DIR}/third_party/zlib")
-        target_compile_definitions(cv_appearance_zlib PRIVATE _CRT_SECURE_NO_WARNINGS)
-        target_link_libraries(${PROJECT_NAME} PRIVATE cv_appearance_zlib)
         add_executable(code_veronica_appearance_prepare_tests EXCLUDE_FROM_ALL
             tests/test_appearance_prepare.cpp cv_appearance_prepare.cpp
             cv_appearance_assets.cpp cv_appearance_mesh.cpp
@@ -396,7 +425,7 @@ if(WIN32)
             cv_appearance_preview.cpp cv_appearance_menu_preview.cpp cv_appearance_runtime.cpp cv_appearance_prepare.cpp)
         set_source_files_properties(cv_appearance_assets.cpp cv_appearance_prepare.cpp PROPERTIES INCLUDE_DIRECTORIES "${PS3RECOMP_DIR}/libs/codec")
     endif()
-    target_sources(${PROJECT_NAME} PRIVATE ${CV_MENU_SOURCE} boot_skip.cpp cv_test_tools.cpp cv_save_library.cpp cv_fps_experimental.cpp cv_play_time.cpp cv_native_libc.cpp cv_focus_pause.cpp cv_items.cpp cv_item_menu.cpp)
+    target_sources(${PROJECT_NAME} PRIVATE ${CV_MENU_SOURCE} boot_skip.cpp cv_fast_door.cpp cv_test_tools.cpp cv_save_library.cpp cv_archives_ui.cpp cv_fps_experimental.cpp cv_play_time.cpp cv_native_libc.cpp cv_focus_pause.cpp cv_items.cpp cv_item_menu.cpp)
     add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
             "${CMAKE_CURRENT_SOURCE_DIR}/SAVE-LIBRARY-NOTICES.txt"
@@ -651,7 +680,8 @@ endif()
 
 # Optional tests of host map commands against isolated synthetic guest memory.
 if(WIN32)
-    add_executable(code_veronica_map_tests EXCLUDE_FROM_ALL tests/test_map_tools.cpp cv_items.cpp)
+    add_executable(code_veronica_map_tests EXCLUDE_FROM_ALL tests/test_map_tools.cpp cv_items.cpp cv_srt_icons.cpp
+        "${PS3RECOMP_DIR}/libs/filesystem/edat.c")
     target_include_directories(code_veronica_map_tests PRIVATE "${RECOMP_DIR}")
     target_compile_options(code_veronica_map_tests PRIVATE /UNDEBUG)
     target_link_libraries(code_veronica_map_tests PRIVATE user32 gdi32)
@@ -709,11 +739,66 @@ if(WIN32)
     target_link_libraries(code_veronica_shadow_filter_tests PRIVATE d3d11 d3dcompiler)
 endif()
 
+# Shared menu look (embedded Cinzel / Barlow Semi Condensed fonts, style primitives, footer, input helpers)
+# and the single owner of the modal state (F5/F6/F7/title box). Their pure decision logic has its own test.
+if(WIN32)
+    configure_file(cv_port_ui.rc.in "${CMAKE_CURRENT_BINARY_DIR}/cv_port_ui.rc" @ONLY)
+    set(CV_PORT_UI_FONTS
+        "${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/Cinzel-SemiBold.ttf" "${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/Cinzel-Bold.ttf"
+        "${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/BarlowSemiCondensed-Regular.ttf" "${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/BarlowSemiCondensed-Medium.ttf"
+        "${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/BarlowSemiCondensed-SemiBold.ttf" "${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/BarlowSemiCondensed-Bold.ttf")
+    set_source_files_properties("${CMAKE_CURRENT_BINARY_DIR}/cv_port_ui.rc" PROPERTIES OBJECT_DEPENDS "${CV_PORT_UI_FONTS}")
+    target_sources(MyGameRecomp PRIVATE cv_port_ui.cpp cv_port_modal.cpp "${CMAKE_CURRENT_BINARY_DIR}/cv_port_ui.rc")
+    add_executable(code_veronica_port_modal_tests EXCLUDE_FROM_ALL tests/test_port_modal.cpp)
+    target_include_directories(code_veronica_port_modal_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+    target_compile_options(code_veronica_port_modal_tests PRIVATE /UNDEBUG)
+endif()
+
+# Return to the title (F2 / L1+L2+R1+R2+Start+Select): the box, its input and the game-thread carry-out. Pure rules and the controller
+# gate have their own test; the box's drawing is checked (13 languages, input kinds, hover/pressed) and exported to PNG by the second one.
+if(WIN32)
+    target_sources(MyGameRecomp PRIVATE cv_title_return.cpp cv_title_return_ui.cpp)
+    add_executable(code_veronica_title_return_tests EXCLUDE_FROM_ALL tests/test_title_return.cpp)
+    target_include_directories(code_veronica_title_return_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+    target_compile_options(code_veronica_title_return_tests PRIVATE /UNDEBUG)
+    add_executable(code_veronica_title_return_ui_tests EXCLUDE_FROM_ALL
+        tests/test_title_return_ui.cpp cv_title_return_ui.cpp cv_port_ui.cpp cv_srt_i18n.cpp
+        "${CMAKE_CURRENT_BINARY_DIR}/cv_port_ui.rc" "${CMAKE_CURRENT_BINARY_DIR}/launcher_art.rc"
+        "${PS3RECOMP_DIR}/libs/filesystem/edat.c")
+    target_include_directories(code_veronica_title_return_ui_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+    target_compile_options(code_veronica_title_return_ui_tests PRIVATE /UNDEBUG)
+    target_link_libraries(code_veronica_title_return_ui_tests PRIVATE gdi32 user32 gdiplus ole32 dwmapi)
+    set_target_properties(code_veronica_title_return_ui_tests PROPERTIES OUTPUT_NAME "cv_title_return_ui_tests_${CV_REGION_LC}")
+    if(CV_REGION_LC STREQUAL "jp")
+        target_compile_definitions(code_veronica_title_return_ui_tests PRIVATE CV_REGION_JP=1)
+    elseif(CV_REGION_LC STREQUAL "us")
+        target_compile_definitions(code_veronica_title_return_ui_tests PRIVATE CV_REGION_US=1)
+    endif()
+endif()
+
+# The F6 item menu's HD icons (assets/items-hd/item_XX.png, made by tools/extract_item_icons_hd.py): RCDATA ITEM_HD_XX.
+if(WIN32)
+    file(GLOB CV_ITEM_ICONS_HD CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/assets/items-hd/item_*.png")
+    set(_items_rc "")
+    foreach(_f IN LISTS CV_ITEM_ICONS_HD)
+        get_filename_component(_n "${_f}" NAME_WE)
+        string(SUBSTRING "${_n}" 5 -1 _hex)
+        string(TOUPPER "${_hex}" _hex)
+        string(APPEND _items_rc "ITEM_HD_${_hex} RCDATA \"${_f}\"
+")
+    endforeach()
+    file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/cv_item_icons.rc" "${_items_rc}")
+    set_source_files_properties("${CMAKE_CURRENT_BINARY_DIR}/cv_item_icons.rc" PROPERTIES OBJECT_DEPENDS "${CV_ITEM_ICONS_HD}")
+    target_sources(MyGameRecomp PRIVATE cv_item_icons_hd.cpp "${CMAKE_CURRENT_BINARY_DIR}/cv_item_icons.rc")
+endif()
+
 # The F6 item menu: catalog, placement, the guest write and the drawing,
 # against synthetic memory with this build's region addresses.
 if(WIN32)
     add_executable(code_veronica_items_tests EXCLUDE_FROM_ALL
         tests/test_items.cpp cv_items.cpp cv_item_menu.cpp cv_srt_icons.cpp cv_srt_i18n.cpp
+        cv_item_icons_hd.cpp "${CMAKE_CURRENT_BINARY_DIR}/cv_item_icons.rc"
+        cv_port_ui.cpp cv_port_modal.cpp cv_archives_ui.cpp "${CMAKE_CURRENT_BINARY_DIR}/cv_port_ui.rc"
         "${CMAKE_CURRENT_BINARY_DIR}/launcher_art.rc"
         "${PS3RECOMP_DIR}/libs/filesystem/edat.c")
     target_compile_options(code_veronica_items_tests PRIVATE /UNDEBUG)
@@ -966,10 +1051,13 @@ if(WIN32)
 endif()
 
 if(WIN32)
- add_executable(code_veronica_trophy_popup_tests EXCLUDE_FROM_ALL tests/test_trophy_popup.cpp tests/test_trophy_guest.c "${CMAKE_CURRENT_BINARY_DIR}/cv_trophy_sound.rc")
+ # The card draws with the port's embedded fonts (cv_port_ui) and the launcher's language fallbacks (cv_srt_i18n).
+ add_executable(code_veronica_trophy_popup_tests EXCLUDE_FROM_ALL tests/test_trophy_popup.cpp tests/test_trophy_guest.c
+  cv_port_ui.cpp cv_srt_i18n.cpp "${CMAKE_CURRENT_BINARY_DIR}/cv_trophy_sound.rc"
+  "${CMAKE_CURRENT_BINARY_DIR}/cv_port_ui.rc" "${CMAKE_CURRENT_BINARY_DIR}/launcher_art.rc" "${PS3RECOMP_DIR}/libs/filesystem/edat.c")
  target_include_directories(code_veronica_trophy_popup_tests PRIVATE "${PS3RECOMP_DIR}/include")
  target_compile_options(code_veronica_trophy_popup_tests PRIVATE /UNDEBUG)
- target_link_libraries(code_veronica_trophy_popup_tests PRIVATE xmllite ole32 gdiplus winmm)
+ target_link_libraries(code_veronica_trophy_popup_tests PRIVATE xmllite ole32 gdiplus winmm gdi32 user32 dwmapi)
  add_executable(code_veronica_trophy_popup_gpu_tests EXCLUDE_FROM_ALL tests/test_trophy_popup_gpu.c)
  target_compile_options(code_veronica_trophy_popup_gpu_tests PRIVATE /UNDEBUG)
  target_link_libraries(code_veronica_trophy_popup_gpu_tests PRIVATE d3d12 dxgi dxguid)

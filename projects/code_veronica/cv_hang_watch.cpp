@@ -29,12 +29,14 @@
 #include "cv_version.h"
 #include "cv_scene_region.h"
 #include <vector>
+#include <string>
 #include <algorithm>
 #include <map>
 extern "C" uint8_t vm_read8(uint64_t);
 extern "C" uint32_t vm_read32(uint64_t);
 
 extern "C" volatile LONG g_rsx_watch_frames;   /* rsx_d3d12_backend.c */
+extern "C" int cv_focus_pause_active(void);     /* cv_focus_pause.cpp */
 extern "C" volatile LONG g_rsx_watch_draws;
 extern "C" uint32_t      g_last_hle_nid;       /* ppu_hle.cpp */
 extern "C" const char*   g_last_hle_name;
@@ -218,6 +220,9 @@ DWORD WINAPI watch(LPVOID) {
     for (;;) {
         Sleep(1000);
         LONG f = g_rsx_watch_frames, d = g_rsx_watch_draws;
+        /* The focus pause (window in the background, or a port window such as F6 holding the game) stops the
+         * frames on purpose: not a freeze. Count again from zero once it ends. */
+        if (cv_focus_pause_active()) { still = 0; black = 0; last_frames = f; continue; }
         if (f != last_frames) { ever = 1; still = 0; if (d <= 12) black++; else { black = 0; reported = 0; } }
         else if (ever) still++;
         last_frames = f;
@@ -300,12 +305,157 @@ DWORD WINAPI probe(LPVOID) {
     }
 }
 }
+
+/* CV_PROFILE_RENDER=1: sample the "rsx_render" thread about 1000 times a second
+ * and count where it is (module + offset), writing render-profile.txt every
+ * 10 s. Symbolise with: llvm-symbolizer --obj=CodeVeronicaPort.exe <offset>.
+ * Diagnosis only (it costs a few percent while on). */
+namespace {
+DWORD WINAPI render_profile(LPVOID) {
+    typedef HRESULT (WINAPI* GetDescFn2)(HANDLE, PWSTR*);
+    GetDescFn2 get_desc = (GetDescFn2)GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "GetThreadDescription");
+    HMODULE self = GetModuleHandleW(nullptr);
+    HANDLE th = nullptr;
+    std::map<std::string, unsigned> hist; unsigned total = 0, outside = 0;
+    ULONGLONG last_dump = GetTickCount64();
+    for (;;) {
+        if (!th) {
+            Sleep(500);
+            DWORD pid = GetCurrentProcessId();
+            HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0); THREADENTRY32 te; te.dwSize = sizeof te;
+            if (snap != INVALID_HANDLE_VALUE && Thread32First(snap, &te)) do {
+                if (te.th32OwnerProcessID != pid || !get_desc) continue;
+                HANDLE h = OpenThread(THREAD_GET_CONTEXT | THREAD_SUSPEND_RESUME | THREAD_QUERY_LIMITED_INFORMATION, FALSE, te.th32ThreadID);
+                if (!h) continue;
+                PWSTR w = nullptr; bool hit = false;
+                if (SUCCEEDED(get_desc(h, &w)) && w) { hit = wcscmp(w, L"rsx_render") == 0; LocalFree(w); }
+                if (hit) { th = h; break; }
+                CloseHandle(h);
+            } while (Thread32Next(snap, &te));
+            if (snap != INVALID_HANDLE_VALUE) CloseHandle(snap);
+            continue;
+        }
+        Sleep(1);
+        if (SuspendThread(th) == (DWORD)-1) { CloseHandle(th); th = nullptr; continue; }
+        CONTEXT c; c.ContextFlags = CONTEXT_CONTROL;
+        if (GetThreadContext(th, &c)) {
+            HMODULE m = nullptr;
+            GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCSTR)c.Rip, &m);
+            total++;
+            std::string key;
+            if (m == self) { char b[48]; snprintf(b, sizeof b, "- 0x%llX", (unsigned long long)(c.Rip - (DWORD64)self)); key = b; }
+            else {
+                // Inside Windows, the driver or the C runtime: name the module and the game code that called it.
+                char path[MAX_PATH] = "?"; if (m) GetModuleFileNameA(m, path, sizeof path);
+                const char* base = strrchr(path, 0x5C); base = base ? base + 1 : path;
+                uint64_t caller = 0;
+                const IMAGE_NT_HEADERS* nt = (const IMAGE_NT_HEADERS*)((const char*)self + ((const IMAGE_DOS_HEADER*)self)->e_lfanew);
+                const uint64_t lo = (uint64_t)self;
+                uint64_t tlo = 0, thi = 0;   // the executable sections only: the stack also holds pointers to game data
+                { const IMAGE_SECTION_HEADER* sec = IMAGE_FIRST_SECTION(nt);
+                  for (unsigned i = 0; i < nt->FileHeader.NumberOfSections; i++)
+                      if (sec[i].Characteristics & IMAGE_SCN_MEM_EXECUTE) {
+                          const uint64_t b0 = lo + sec[i].VirtualAddress, b1 = b0 + sec[i].Misc.VirtualSize;
+                          if (!tlo || b0 < tlo) tlo = b0; if (b1 > thi) thi = b1; } }
+                MEMORY_BASIC_INFORMATION mbi; uint64_t* sp = (uint64_t*)c.Rsp;
+                if (VirtualQuery(sp, &mbi, sizeof mbi) && mbi.State == MEM_COMMIT && !(mbi.Protect & (PAGE_NOACCESS | PAGE_GUARD))) {
+                    long maxk = (long)(((uint64_t)mbi.BaseAddress + mbi.RegionSize - (uint64_t)sp) / 8); if (maxk > 512) maxk = 512;
+                    for (long k = 0; k < maxk; k++) if (sp[k] >= tlo && sp[k] < thi) { caller = sp[k] - lo; break; }
+                }
+                char b[160]; snprintf(b, sizeof b, "%s 0x%llX", base, (unsigned long long)caller); key = b;
+                outside++;
+            }
+            hist[key]++;
+        }
+        ResumeThread(th);
+        const ULONGLONG now = GetTickCount64();
+        if (now - last_dump >= 10000 && total) {
+            last_dump = now;
+            FILE* f = fopen("render-profile.txt", "w");
+            if (f) {
+                fprintf(f, "samples=%u outside_game_code=%u (waiting in Windows/driver)%s", total, outside, "\n");
+                std::vector<std::pair<unsigned, std::string>> v; for (auto& e : hist) v.push_back({e.second, e.first});
+                std::sort(v.rbegin(), v.rend());
+                for (size_t i = 0; i < v.size() && i < 4000; i++) fprintf(f, "%u %s%s", v[i].first, v[i].second.c_str(), "\n");
+                fclose(f);
+            }
+        }
+    }
+}
+}
 extern "C" void cv_hang_watch_init(void) {
     const char* e = getenv("CV_HANG_LOG");
     if (e && *e == '0') return;
     HANDLE h = CreateThread(nullptr, 0, watch, nullptr, 0, nullptr);
     if (h) CloseHandle(h);
+    const char* rp = getenv("CV_PROFILE_RENDER");
+    if (rp && *rp == '1') { HANDLE rh = CreateThread(nullptr, 0, render_profile, nullptr, 0, nullptr); if (rh) CloseHandle(rh); }
     const char* tp = getenv("CV_TIMER_PROBE");
     if (tp && *tp == '1') { HANDLE ph = CreateThread(nullptr, 0, probe, nullptr, 0, nullptr); if (ph) CloseHandle(ph); }
 }
+/* CV_EVENT_LOG dev tool (cv_smooth_animation.h): whole-guest memory scan to find where a scene script keeps its
+ * position. Two snapshots of every committed guest page below 0xC0000000 while the script waits, then a report of
+ * the words that stayed put across both and changed when the next part started. */
+extern "C" uint8_t* vm_base;
+namespace {
+struct ScanRegion { uint32_t start, size; std::vector<uint32_t> s0, s1; };
+std::vector<ScanRegion> g_scan;
+std::vector<uint32_t> g_scan_hits;
+}
+void cv_scan_snapshot(int slot) {
+    if (slot == 0) {
+        g_scan.clear();
+        uint64_t a = 0x00010000;
+        while (a < 0xC0000000ull) {
+            MEMORY_BASIC_INFORMATION m{};
+            if (!VirtualQuery(vm_base + a, &m, sizeof m)) break;
+            const uint64_t base = (uint64_t)((uint8_t*)m.BaseAddress - vm_base), end = base + m.RegionSize;
+            if (m.State == MEM_COMMIT && !(m.Protect & (PAGE_NOACCESS | PAGE_GUARD))) {
+                ScanRegion r; r.start = (uint32_t)a; r.size = (uint32_t)(std::min<uint64_t>(end, 0xC0000000ull) - a) & ~3u;
+                if (r.size) g_scan.push_back(std::move(r));
+            }
+            a = end;
+        }
+    }
+    for (auto& r : g_scan) {
+        auto& s = slot == 0 ? r.s0 : r.s1;
+        s.resize(r.size / 4);
+        std::memcpy(s.data(), vm_base + r.start, r.size);
+    }
+}
+void cv_scan_report(std::FILE* f) {
+    size_t total = 0;
+    for (auto& r : g_scan) total += r.size;
+    std::fprintf(f, "[SCAN] %u regions, %zu MB\n", (unsigned)g_scan.size(), total >> 20);
+    g_scan_hits.clear();
+    unsigned counters = 0;
+    for (auto& r : g_scan) {
+        if (r.s1.size() != r.size / 4) continue;
+        const uint32_t* now = (const uint32_t*)(vm_base + r.start);
+        for (uint32_t i = 0; i < r.size / 4; i++) {
+            const uint32_t a = r.s0[i], b = r.s1[i], c = now[i];
+            if (c == b) continue;
+            if (a == b) {
+                if (g_scan_hits.size() < 20000) g_scan_hits.push_back(r.start + 4 * i);
+            } else if (counters < 3000) {
+                const uint32_t va = _byteswap_ulong(a), vb = _byteswap_ulong(b), vc = _byteswap_ulong(c);
+                if (va < 0x10000 && vb < 0x10000 && vc < 0x10000) {
+                    std::fprintf(f, "[SCAN-COUNTER] %08X %08X %08X %08X\n", r.start + 4 * i, va, vb, vc); counters++;
+                }
+            }
+        }
+    }
+    for (uint32_t a : g_scan_hits) {
+        uint32_t b = 0;
+        for (auto& r : g_scan) if (a >= r.start && a < r.start + r.size) { b = _byteswap_ulong(r.s1[(a - r.start) / 4]); break; }
+        std::fprintf(f, "[SCAN-HIT] %08X %08X %08X\n", a, b, vm_read32(a));
+    }
+    std::fprintf(f, "[SCAN] %zu hits, %u counters\n", g_scan_hits.size(), counters);
+}
+void cv_scan_followup(std::FILE* f, const char* tag) {
+    std::fprintf(f, "[SCAN-%s]", tag);
+    for (uint32_t a : g_scan_hits) std::fprintf(f, " %08X", vm_read32(a));
+    std::fputc('\n', f);
+}
+void cv_scan_free() { g_scan.clear(); g_scan.shrink_to_fit(); }
 #endif

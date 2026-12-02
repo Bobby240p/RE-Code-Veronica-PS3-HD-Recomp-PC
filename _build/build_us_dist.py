@@ -33,7 +33,9 @@ def main():
             objects.append(fresh); provenance.append(dict(source=str(source), compiled_fresh=True)); continue
         objects.append(obj); provenance.append(dict(source=str(source), object=str(obj), object_sha256=sha(obj)))
     for source in sorted((PORT / "spu").glob("*/spu_recomp.c")):
-        obj = OLD / "CMakeFiles/MyGameRecomp.dir/spu" / source.parent.name / "spu_recomp.c.obj"
+        # v2.x: spu_0009 / spu_0022 are compiled from an optimised copy (spu_opt), as in distribution/build.py
+        fast = OLD / "CMakeFiles/MyGameRecomp.dir/spu_opt" / source.parent.name / "spu_recomp.c.obj"
+        obj = fast if fast.is_file() else OLD / "CMakeFiles/MyGameRecomp.dir/spu" / source.parent.name / "spu_recomp.c.obj"
         if not obj.is_file() or obj.stat().st_mtime < source.stat().st_mtime: raise RuntimeError(f"Objet SPU perime : {obj}")
         objects.append(obj); provenance.append(dict(source=str(source), object=str(obj)))
     copied = []

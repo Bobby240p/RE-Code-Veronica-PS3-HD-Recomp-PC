@@ -2,10 +2,11 @@
 #include "ppu_recomp.h"
 #include "cv_inventory_ui_interpolation.h"
 void cv_ui_original_enqueue(ppu_context*);
+void cv_fast_enqueue_00015AFC(ppu_context*);
 void func_00015AFC(ppu_context* ctx){
     using namespace cv_inventory_ui;
     const uint32_t command=uint32_t(ctx->gpr[4]);
-    if(enabled()&&range(command,0x3C)&&vm_read32(command)==CV_SCENE_SPRITE_VTABLE){
+    if(enabled()&&(vm_read32(CV_SCENE_SYSTEM)==0||active())&&range(command,0x3C)&&vm_read32(command)==CV_SCENE_SPRITE_VTABLE){
         DrawRole role{};role[0]=uint32_t(ctx->lr);role[4]=uint32_t(ctx->gpr[31]);
         uint32_t sp=uint32_t(ctx->gpr[1]);
         // The generated PPC prologues save LR at parent SP + 0x10.
@@ -18,5 +19,5 @@ void func_00015AFC(ppu_context* ctx){
         }
         record(command,role);
     }
-    cv_ui_original_enqueue(ctx);
+    cv_fast_enqueue_00015AFC(ctx);
 }

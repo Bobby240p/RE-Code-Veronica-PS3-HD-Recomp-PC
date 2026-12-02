@@ -40,6 +40,7 @@
 #define CV_SRT_RETRY         0x00BB3E42u
 #define CV_SRT_FAS           0x00BB3E40u
 #define CV_SRT_RDX           0x00BDE16Cu
+#define CV_SRT_DOOR_FLAG     0x00BB35FFu
 
 #define CV_TOC             0x00A7AE70u
 /* OPTION menu (native_pc_menu.cpp) */
@@ -70,6 +71,11 @@
 #define CV_OG_MEMSET  cv_original_007B5568
 #define CV_FN_MEMMOVE func_007AD0E0
 #define CV_OG_MEMMOVE cv_original_007AD0E0
+/* Return to the title (cv_title_return.cpp): the Game Over task (called once a frame it fades out, cleans the room up and writes
+ * system+0x64 = 0x300048), the sound bank stop and the sound manager pointer (as cv_save_library.cpp's load). JP body checked against the EU one. */
+#define CV_FN_TITLE_RETURN_TASK func_001AF100
+#define CV_FN_STOP_BANK func_00259C4C
+#define CV_SOUND_MANAGER 0x00AB5F64u
 #elif defined(CV_REGION_US)
 #define CV_TITLE_ID        "NPUB30467"
 /* Engine frame pacing: uses real time and emits a delta in 60 Hz ticks. */
@@ -89,6 +95,7 @@
 #define CV_SRT_RETRY         0x00BB3DC2u
 #define CV_SRT_FAS           0x00BB3DC0u
 #define CV_SRT_RDX           0x00BDE0ECu
+#define CV_SRT_DOOR_FLAG     0x00BB357Fu
 
 #define CV_TOC             0x00A7AE70u
 #define CV_MENU_CURSOR     0x00BAE610u
@@ -116,6 +123,11 @@
 #define CV_OG_MEMSET  cv_original_007B4C78
 #define CV_FN_MEMMOVE func_007AC7F0
 #define CV_OG_MEMMOVE cv_original_007AC7F0
+/* Return to the title (cv_title_return.cpp): the Game Over task (called once a frame it fades out, cleans the room up and writes
+ * system+0x64 = 0x300048), the sound bank stop and the sound manager pointer (as cv_save_library.cpp's load). US body checked against the EU one. */
+#define CV_FN_TITLE_RETURN_TASK func_001AF058
+#define CV_FN_STOP_BANK func_0025935C
+#define CV_SOUND_MANAGER 0x00AB5EA8u
 #else
 #define CV_TITLE_ID        "NPEB00553"
 /* Engine frame pacing: uses real time and emits a delta in 60 Hz ticks. */
@@ -135,6 +147,7 @@
 #define CV_SRT_RETRY         0x00BC40C2u
 #define CV_SRT_FAS           0x00BC40C0u
 #define CV_SRT_RDX           0x00BEE3ECu
+#define CV_SRT_DOOR_FLAG     0x00BC387Fu
 
 #define CV_TOC             0x00A8AE70u
 #define CV_MENU_CURSOR     0x00BBE910u
@@ -162,4 +175,9 @@
 #define CV_OG_MEMSET  cv_original_007B6C38
 #define CV_FN_MEMMOVE func_007AE7B0
 #define CV_OG_MEMMOVE cv_original_007AE7B0
+/* Return to the title (cv_title_return.cpp): the Game Over task (called once a frame it fades out, cleans the room up and writes
+ * system+0x64 = 0x300048), the sound bank stop and the sound manager pointer (as cv_save_library.cpp's load). */
+#define CV_FN_TITLE_RETURN_TASK func_001B0AC8
+#define CV_FN_STOP_BANK func_0025B32C
+#define CV_SOUND_MANAGER 0x00AC61F4u
 #endif

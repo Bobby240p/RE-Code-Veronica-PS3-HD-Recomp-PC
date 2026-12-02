@@ -68,7 +68,7 @@ void cv_video_close(CvVideoDecoder* d)
 void cv_video_stop(CvVideoDecoder* d)
 {if(!d)return;InterlockedExchange(&d->stopping,1);AcquireSRWLockExclusive(&d->lock);WakeAllConditionVariable(&d->space);ReleaseSRWLockExclusive(&d->lock);}
 void cv_video_reset_pacing(CvVideoDecoder* d)
-{if(!d)return;AcquireSRWLockExclusive(&d->lock);d->shown=0;d->started=0;d->timelineStarted=0;d->nextPts=0;d->lastLog=0;ReleaseSRWLockExclusive(&d->lock);}
+{if(!d)return;InterlockedExchange(&d->stopping,0);AcquireSRWLockExclusive(&d->lock);d->shown=0;d->started=0;d->timelineStarted=0;d->nextPts=0;d->lastLog=0;ReleaseSRWLockExclusive(&d->lock);}
 static int receive(CvVideoDecoder* d,u64 pts,u64 user,void (*notify)(void*),void* opaque)
 {
  int count=0;
@@ -170,6 +170,8 @@ CvAudioDecoder* cv_audio_open(void)
 }
 void cv_audio_stop(CvAudioDecoder* d)
 {if(!d)return;InterlockedExchange(&d->stopping,1);AcquireSRWLockExclusive(&d->lock);WakeAllConditionVariable(&d->space);ReleaseSRWLockExclusive(&d->lock);}
+void cv_audio_reset(CvAudioDecoder* d)
+{if(!d)return;InterlockedExchange(&d->stopping,0);}
 void cv_audio_close(CvAudioDecoder* d)
 {
  if(!d)return;
@@ -237,7 +239,7 @@ int cv_audio_pcm(CvAudioDecoder* d,u32 bw,u8* dst,int consume)
  unsigned i=d->read%64;AVFrame* f=d->frames[i].frame;
  if(dst){
   unsigned word=bw&127;if(word!=2&&word!=3&&word!=4){ReleaseSRWLockExclusive(&d->lock);return -1;}
-  const int volume=ps3_audio_gain_percent(0);
+  const int volume=ps3_audio_gain_percent(2);   /* movies are spoken: Voices */
   for(int sample=0;sample<f->nb_samples;sample++)for(int ch=0;ch<f->ch_layout.nb_channels;ch++){
    float v=((float*)f->extended_data[ch])[sample];if(v>0.99999988f)v=0.99999988f;if(v< -1.f)v=-1.f;
    if(volume!=100)v=ps3_audio_gain_float(v,volume);

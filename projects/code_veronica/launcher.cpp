@@ -48,6 +48,7 @@
 #include "analog_bindings.h"
 #include "analog_i18n.h"
 #include "launcher_i18n.h"
+#include "cv_door_skip_i18n.h"
 #include "cv_original_language.h"
 #include "cv_native_language_overlay.h"
 #include "launcher_design_i18n.h"
@@ -66,8 +67,12 @@
 #include "cv_launcher_controls.h"
 #include "log_viewer.h"
 #include "cv_test_tools.h"
+#include "cv_title_return.h"
 #include "cv_item_menu.h"
+#include "cv_save_library.h"
 #include "cv_keycap_style.h"
+#include "cv_port_glyphs.h"
+#include "cv_port_modal.h"
 #include "cv_cheats.h"
 #include "cv_texture_export.h"
 #include "cv_texture_paths.h"
@@ -99,12 +104,12 @@ void  rsx_d3d12_set_color_adjust(int brightness, int contrast);
 void  rsx_d3d12_set_saturation(int saturation);
 void  rsx_d3d12_set_sharpness(int pct);
 void  rsx_d3d12_set_vsync(int on);
+void  rsx_d3d12_set_frame_pace(int hz);
 void  rsx_d3d12_close(void);
 void* rsx_d3d12_window(void);
 extern void (*g_rsx_menu_hook)(void);
 extern void (*g_rsx_key_hook)(unsigned vk);
 extern "C" void rsx_d3d12_request_screenshot(void);
-extern int g_pad_block;
 extern int g_pad_shortcut_chords;
 void  perf_overlay_toast(const wchar_t* text, int on);
 void  cv_focus_pause_enable(int on);               /* cv_focus_pause.cpp */
@@ -128,14 +133,20 @@ const Color C_BG(255,16,16,18),C_SIDE(255,11,11,13),C_PANEL(255,24,23,25),
  * (cv_version.h, build-release-jp.cmd). The launcher of either accepts both:
  * a folder of the other version starts that version's executable, which
  * reads the same settings and starts at once. */
-struct GameVersion { const wchar_t* code; const char* elf_sha1; const wchar_t* exe; const wchar_t* name; };
+/* elf_sha1_alt: a second accepted ELF with the same code. The Japanese
+ * NPJB00135 comes as a free-licence EBOOT (CONTENT00DISCPKG, whose data names
+ * the Revival Selection disc BLJM60372) and the paid PSN one (CONTENT0000DLPKG,
+ * needs a .rap). Decrypted, they are the same size with the same program
+ * headers and code; only the 9-byte title string at file offset 0x864664
+ * (data, past the code range) reads "BLJM60372" or "NPJB00135". */
+struct GameVersion { const wchar_t* code; const char* elf_sha1; const wchar_t* exe; const wchar_t* name; const char* elf_sha1_alt; };
 const GameVersion k_versions[] = {
     { L"NPEB00553", "d0c9d3ab3a5ed12c80ab77fe73fa58d464083fa1", L"CodeVeronicaPort.exe",
-      L"Resident Evil Code: Veronica X (PSN)" },
+      L"Resident Evil Code: Veronica X (PSN)", nullptr },
     { L"NPUB30467", "93d060e5019d877df39cd091c28efff920b98e49", L"CodeVeronicaPort_US.exe",
-      L"Resident Evil Code: Veronica X (PSN US)" },
+      L"Resident Evil Code: Veronica X (PSN US)", nullptr },
     { L"NPJB00135", "ad17bbfadf23937480ba0330616262e595dfaa78", L"CodeVeronicaPort_JP.exe",
-      L"BIOHAZARD CODE: Veronica Kanzenban (PSN)" },
+      L"BIOHAZARD CODE: Veronica Kanzenban (PSN)", "846f0f8c2c432aa3d5f14ae67f84f4a28f6be9c5" },
 };
 const wchar_t* GAME_CODE = L"" CV_TITLE_ID;
 /* The text that names the compatible versions in the strings, replaced by
@@ -264,15 +275,17 @@ struct Settings {
     int res = 1;           /* index into k_res */
     int aa = 0;            /* anti-aliasing: 0 off, 1 FXAA, 2 SMAA */
     int frame_generation = 0; /* opt-in FSR 3.1, restart required */
-    int vsync = 0;         /* 60 FPS only, never with frame generation; switches live */
+    int vsync = 0;         /* 30 FPS or 60 FPS, never with frame generation; switches live */
+    int frame_pace = 0;    /* precise frame pacing (even present slots), off with frame generation; switches live */
     int pose_device = 0; /* CPU default; GPU compute requires restart, 60 FPS only */
     int fps = 0;           /* 0 original 30; 1 experimental 60 with render-only interpolation */
     int brightness = 0;   /* -80..80, zero leaves the image unchanged */
     int contrast = 100;   /* 50..180 percent */
     int saturation = 100; /* 0..200 percent */
     int sharpness = 0;    /* FSR 1 RCAS, 0..100 percent in steps of 10; 0 off */
-    bool enhancements[7] = {}; // opt-in; applied at the next game start
+    bool enhancements[10] = {}; // opt-in; applied at the next game start
     bool patch[8] = {};    /* k_patches on/off */
+    int door_skip_mode = 0;/* 0 off, 1 classic, 2 fast, 3 supreme (mutually exclusive) */
     int layout = 2;        /* button icons: 0 PlayStation, 1 Xbox, 2 automatic, 3 keyboard, 4 Nintendo Switch */
     int rumble = 100;      /* vibration strength, percent (PAD_RUMBLE_SCALE): 0 off .. 200 */
     bool overlay = false;  /* the performance overlay (rsx_perf_overlay.h) */
@@ -285,7 +298,7 @@ struct Settings {
     std::wstring tex_dump_dir;         /* where dumps go; empty: <tex_dir>\<version>\dump */
     bool tex_replace = false, tex_dump = false, tex_dump_all = false, tex_dds = false;
     bool test_tools=false; // optional experimental map window, off by default
-    int music_volume=100,sfx_volume=100;
+    int music_volume=100,sfx_volume=100,voice_volume=100;
     bool battle_unlocked=false;
     bool film_filter=true;
     bool dynamic_shadows=true;
@@ -300,7 +313,7 @@ struct Settings {
     bool check_updates=true; // look for a newer GitHub release when the launcher opens (cv_updater.h)
     bool discord=true; // "Playing ..." on the player's Discord profile (cv_discord.cpp)
     bool srt=false;
-    bool srt_parts[5]={true,true,true,true,false}; // name, health, time, stats, inventory
+    bool srt_parts[6]={true,true,true,true,false,false}; // name, health, time, stats, inventory, lrt
     bool srt_border=true;
     bool srt_free=false,srt_separate=false;
     int srt_inventory_scale=100,srt_main_x=0,srt_main_y=0,srt_inv_x=1000,srt_inv_y=0;
@@ -329,6 +342,8 @@ std::wstring mode_name(int i) { return T(S_MODE_WINDOW + i); }
 std::wstring aa_name(int i) { return T(S_AA_OFF + i); }
 std::wstring pose_device_name(int i){return T(i?S_POSE_GPU:S_POSE_CPU);}
 bool frame_generation_allowed(){const char* d=getenv("CV_FPS_DIAGNOSTIC"),*p=getenv("CV_FSR_DIAGNOSTIC");return !(d&&!strcmp(d,"1"))||(p&&!strcmp(p,"1"));}
+/* Present-slot rate for the precise frame pacing option: 0 = off (option off, FPS comparison, or frame generation running). */
+static int frame_pace_target(const Settings& s){if(!s.frame_pace||opt30_comparison())return 0;if(s.fps==1&&s.frame_generation&&frame_generation_allowed())return 0;return s.fps==1?60:30;}
 int pose_device_override(){const char* d=std::getenv("CV_FPS_DIAGNOSTIC"),*p=std::getenv("CV_POSE_COMPUTE");return d&&std::strcmp(d,"1")==0&&p?(std::strcmp(p,"1")==0?1:0):-1;}
 std::wstring fps_name(int i) { return T(i ? S_FPS_60_DIAG : S_FPS_ORIG); }
 std::wstring sharp_name(int i) { return i ? std::to_wstring(i * 10) + L"%" : T(S_AA_OFF); }
@@ -341,15 +356,21 @@ const PatchOpt k_patches[] = {
     { "cv_skip_logos", S_PATCH_LOGO_T, S_PATCH_LOGO_D, S_PATCH_LOGO_C },   /* boot_skip.cpp */
     { "cv_infinite_health", S_CHEAT_HP_T, S_CHEAT_HP_D, S_PATCH_LOGO_C },
     { "cv_infinite_ammo", S_CHEAT_AMMO_T, S_CHEAT_AMMO_D, S_PATCH_LOGO_C },
+    { "cv_one_hit_kill", S_CHEAT_OHK_T, S_CHEAT_OHK_D, S_PATCH_LOGO_C },
 };
 const int NPATCHES = sizeof k_patches / sizeof k_patches[0];
-enum Enhancement { E_SMOOTH, E_INPUT, E_NOTICES, E_DOF, E_AMMO, E_HIDE, E_DIRECT, E_COUNT };
-const char* const enhancement_env[E_COUNT]={"CV_SMOOTH_ANIMATION","CV_INPUT_COMFORT","CV_SKIP_START_NOTICES","CV_DISABLE_DOF","CV_AMMO_READOUT","CV_HIDE_LAUNCHER","CV_DIRECT_START"};
-const wchar_t* const enhancement_keys[E_COUNT]={L"smooth_animation",L"input_comfort",L"skip_start_notices",L"disable_dof",L"ammo_readout",L"hide_launcher",L"direct_start"};
+enum Enhancement { E_SMOOTH, E_INPUT, E_NOTICES, E_DOF, E_AMMO, E_HIDE, E_SKIP_TRANSITIONS, E_FAST_INVENTORY, E_HOLD_DOOR, E_DIRECT, E_COUNT };
+static_assert(E_COUNT==sizeof(Settings::enhancements)/sizeof(bool),"one stored switch per enhancement");
+/* E_DIRECT (fork): start the game without showing the launcher. */
+/* E_SKIP_TRANSITIONS: cv_test_tools.cpp elevator_skip (the area 7 elevator goes straight to the chosen floor) and
+ * submarine_skip (the area 1 / area 4 voyage is not played; the character is inside, at the panel) and lift_skip
+ * (the area 8 lift, up and down) and cave_lift_skip (the area 7 cave lift: its call and its ride). */
+const char* const enhancement_env[E_COUNT]={"CV_SMOOTH_ANIMATION","CV_INPUT_COMFORT","CV_SKIP_START_NOTICES","CV_DISABLE_DOF","CV_AMMO_READOUT","CV_HIDE_LAUNCHER","CV_SKIP_EVENTS","CV_FAST_INVENTORY","CV_HOLD_DOOR","CV_DIRECT_START"};
+const wchar_t* const enhancement_keys[E_COUNT]={L"smooth_animation",L"input_comfort",L"skip_start_notices",L"disable_dof",L"ammo_readout",L"hide_launcher",L"skip_transitions",L"fast_inventory",L"hold_door",L"direct_start"};
 
 /* Infinite health and ammunition: shown on the Inventario page, beside the
  * item menu, rather than with the game patches. */
-bool is_cheat(int i) { return !strncmp(k_patches[i].id, "cv_infinite_", 12); }
+bool is_cheat(int i) { return !strncmp(k_patches[i].id, "cv_infinite_", 12) || !strcmp(k_patches[i].id, "cv_one_hit_kill"); }
 
 /* The SHADERS switches on the Desempenho page (read by the game at start):
  * the pipeline library (PSO_LIBRARY), loading the saved shaders while the
@@ -566,6 +587,8 @@ Settings load_settings()
     s.frame_generation=_wtoi(ini_get(L"tela",L"fsr_frame_generation",L"0").c_str())==1;
     s.vsync=_wtoi(ini_get(L"tela",L"vsync",L"0").c_str())==1;
     if(s.vsync)s.frame_generation=0;   // the two never run together
+    s.frame_pace=_wtoi(ini_get(L"tela",L"ritmo_quadros",L"0").c_str())==1;
+    if(s.frame_pace)s.frame_generation=0;   // pacing and frame generation never run together
     if(pose_device_override()>=0)s.pose_device=pose_device_override();
     if(opt30_comparison())s.fps=0;   // this process only; saved FPS choice is preserved
     // Forced anisotropy temporarily retired: never restore legacy 2x-16x preferences.
@@ -581,6 +604,12 @@ Settings load_settings()
       set_lang_pick(pick); }
     for (int i = 0; i < NPATCHES; i++)
         s.patch[i] = _wtoi(ini_get(L"patches", widen(k_patches[i].id).c_str(), L"0").c_str()) != 0;
+    {
+        const std::wstring dm = ini_get(L"patches", L"door_skip_mode", L"");
+        if (!dm.empty()) s.door_skip_mode = std::clamp(_wtoi(dm.c_str()), 0, 3);
+        else s.door_skip_mode = s.patch[0] ? 1 : 0;   /* migrate legacy cv_door_skip=1 -> Classic */
+        s.patch[0] = (s.door_skip_mode > 0);
+    }
     if (s.mode < 0 || s.mode > 2) s.mode = 0;
     if (s.res < 0 || s.res > 4) s.res = 1;
     if (s.aa < 0 || s.aa > 2) s.aa = 0;
@@ -600,8 +629,8 @@ Settings load_settings()
         }
     }
     s.srt = _wtoi(ini_get(L"srt", L"mostrar", L"0").c_str()) != 0;
-    { const wchar_t* keys[]={L"nome",L"vida",L"tempo",L"contadores",L"inventario"};
-      for(int i=0;i<5;i++)s.srt_parts[i]=_wtoi(ini_get(L"srt",keys[i],i<4?L"1":L"0").c_str())!=0; }
+    { const wchar_t* keys[]={L"nome",L"vida",L"tempo",L"contadores",L"inventario",L"lrt"};
+      for(int i=0;i<6;i++)s.srt_parts[i]=_wtoi(ini_get(L"srt",keys[i],i<4?L"1":L"0").c_str())!=0; }
     s.srt_enemies=std::clamp(_wtoi(ini_get(L"srt",L"inimigos",L"3").c_str()),0,99);
     if(s.srt_enemies>5&&s.srt_enemies!=99)s.srt_enemies=5;
     s.srt_corner=std::clamp(_wtoi(ini_get(L"srt",L"posicao",L"0").c_str()),0,3);
@@ -617,6 +646,8 @@ Settings load_settings()
     s.items_menu=_wtoi(ini_get(L"inventario",L"menu_itens",L"0").c_str())!=0;
     s.music_volume=std::clamp(_wtoi(ini_get(L"audio",L"musica",L"100").c_str()),0,100);
     s.sfx_volume=std::clamp(_wtoi(ini_get(L"audio",L"efeitos",L"100").c_str()),0,100);
+    // Voices and movie audio used to follow the single music slider: without a saved value, keep that level.
+    s.voice_volume=std::clamp(_wtoi(ini_get(L"audio",L"vozes",std::to_wstring(s.music_volume)).c_str()),0,100);
     s.trophy_corner=std::clamp(_wtoi(ini_get(L"trofeus",L"posicao",L"1").c_str()),0,3);
     s.trophies=_wtoi(ini_get(L"trofeus",L"registrar",L"1").c_str())!=0;
     s.trophy_notifications=_wtoi(ini_get(L"trofeus",L"notificacoes",L"1").c_str())!=0;
@@ -693,6 +724,7 @@ void save_settings(const Settings& s)
     if(pose_device_override()<0)ini_set(L"tela",L"interpolacao_gpu",std::to_wstring(s.pose_device));
     ini_set(L"tela",L"fsr_frame_generation",std::to_wstring(s.frame_generation));
     ini_set(L"tela",L"vsync",std::to_wstring(s.vsync));
+    ini_set(L"tela",L"ritmo_quadros",std::to_wstring(s.frame_pace));
     ini_set(L"tela", L"anisotropico", L"0");
     ini_set(L"tela", L"brilho", std::to_wstring(s.brightness));
     ini_set(L"tela", L"contraste", std::to_wstring(s.contrast));
@@ -713,11 +745,13 @@ void save_settings(const Settings& s)
     ini_set(L"controles", L"vibracao", std::to_wstring(s.rumble));
     ini_set(L"launcher", L"idioma", g_lang_pick < 0 ? std::wstring(L"system") : widen(k_lang_id[g_lang_pick]));
     for (int i = 0; i < NPATCHES; i++)
-        ini_set(L"patches", widen(k_patches[i].id).c_str(), s.patch[i] ? L"1" : L"0");
+        ini_set(L"patches", widen(k_patches[i].id).c_str(), (i == 0 ? (s.door_skip_mode > 0) : s.patch[i]) ? L"1" : L"0");
+    ini_set(L"patches", L"door_skip_mode", std::to_wstring(std::clamp(s.door_skip_mode, 0, 3)));
     ini_set(L"testes",L"mapas",s.test_tools?L"1":L"0");
     ini_set(L"inventario",L"menu_itens",s.items_menu?L"1":L"0");
     ini_set(L"audio",L"musica",std::to_wstring(s.music_volume));
     ini_set(L"audio",L"efeitos",std::to_wstring(s.sfx_volume));
+    ini_set(L"audio",L"vozes",std::to_wstring(s.voice_volume));
     ini_set(L"extras",L"battle_game",s.battle_unlocked?L"1":L"0");
     ini_set(L"tela",L"filtro_filme",s.film_filter?L"1":L"0");
     ini_set(L"tela",L"sombras_dinamicas",s.dynamic_shadows?L"1":L"0");
@@ -729,8 +763,8 @@ void save_settings(const Settings& s)
     ini_set(L"launcher",L"procurar_atualizacoes",s.check_updates?L"1":L"0");
     ini_set(L"launcher",L"discord",s.discord?L"1":L"0");
     ini_set(L"srt", L"mostrar",s.srt?L"1":L"0");
-    { const wchar_t* keys[]={L"nome",L"vida",L"tempo",L"contadores",L"inventario"};
-      for(int i=0;i<5;i++)ini_set(L"srt",keys[i],s.srt_parts[i]?L"1":L"0"); }
+    { const wchar_t* keys[]={L"nome",L"vida",L"tempo",L"contadores",L"inventario",L"lrt"};
+      for(int i=0;i<6;i++)ini_set(L"srt",keys[i],s.srt_parts[i]?L"1":L"0"); }
     ini_set(L"srt",L"inimigos",std::to_wstring(s.srt_enemies));
     ini_set(L"srt",L"posicao",std::to_wstring(s.srt_corner));
     ini_set(L"srt",L"mover_livremente",s.srt_free?L"1":L"0");
@@ -916,6 +950,7 @@ struct UI {
     uint32_t pad_prev[PAD_PHYS_MAX] = {};
     uint32_t test_combo_prev=0;
     uint32_t items_combo_prev=0;   /* the F6 item menu chord, per controller */
+    uint32_t title_pad_prev[PAD_PHYS_MAX]={};   /* last sample of each controller: the return-to-title chord needs the shoulders held first */
     uint32_t shot_combo_prev=0;    /* the F10 screenshot chord */
     std::vector<Hit> hits;
     std::wstring play_msg;
@@ -941,13 +976,13 @@ UI g;
 /* ids */
 enum {
     ID_NAV = 100,               /* + page */
-    ID_DD_MODE = 200, ID_DD_RES = 201, ID_DD_AA = 202, ID_DD_LANG = 203, ID_DD_FPS = 204, ID_DD_SHARP = 206, ID_DD_POSE_DEVICE = 207, ID_GRAPHICS_FRAME_GEN = 208, ID_GRAPHICS_VSYNC = 209, ID_GRAPHICS_FILM = 210, ID_DD_GAME_TEXT = 211, ID_GRAPHICS_SHADOWS=212, ID_DD_COMBAT_HUD=213, ID_DD_MANUAL_RELOAD=214, ID_DD_ORIGINAL_LANGUAGE=215, ID_GRAPHICS_SMOOTH=216, ID_GRAPHICS_DOF=217, ID_GRAPHICS_LETTERBOX=218, ID_DD_ITEM = 300,  /* + item index */
+    ID_DD_MODE = 200, ID_DD_RES = 201, ID_DD_AA = 202, ID_DD_LANG = 203, ID_DD_FPS = 204, ID_DD_SHARP = 206, ID_DD_POSE_DEVICE = 207, ID_GRAPHICS_FRAME_GEN = 208, ID_GRAPHICS_VSYNC = 209, ID_GRAPHICS_FILM = 210, ID_DD_GAME_TEXT = 211, ID_GRAPHICS_SHADOWS=212, ID_DD_COMBAT_HUD=213, ID_DD_MANUAL_RELOAD=214, ID_DD_ORIGINAL_LANGUAGE=215, ID_GRAPHICS_SMOOTH=216, ID_GRAPHICS_DOF=217, ID_GRAPHICS_LETTERBOX=218, ID_GRAPHICS_FRAME_PACE=219, ID_DD_ITEM = 300,  /* + item index */
     ID_DD_UP = 390, ID_DD_DOWN = 391,
     ID_PLAY = 400, ID_RESUME, ID_QUIT,
     ID_GAME_BROWSE = 500, ID_GAME_OPEN, ID_RAP_BROWSE, ID_RAP_OPEN, ID_SAVE_BROWSE, ID_SAVE_OPEN, ID_SAVE_DEFAULT,
     ID_LAYOUT_PS = 600, ID_LAYOUT_XB, ID_LAYOUT_AUTO, ID_LAYOUT_KB, ID_LAYOUT_SW, ID_RUMBLE,
     ID_ENHANCEMENT = 8000,
-    ID_KEY = 700, ID_BTN = 800, ID_RESTORE = 900, ID_PATCH = 1000,  /* + index (keys and buttons: action * slots + slot) */
+    ID_KEY = 700, ID_BTN = 800, ID_RESTORE = 900, ID_PATCH = 1000, ID_DOOR_MODE = 1020,  /* + index */
     ID_TEST_ENABLE=2500, ID_TEST_OPEN,
     ID_FOCUS_PAUSE=2550, ID_SHOT_OPEN,
     ID_SRT_BORDER=2560,
@@ -992,17 +1027,10 @@ void hit(float x, float y, float w, float h, int id)
     g.hits.push_back({ RectF(x, y, w, h), id });
 }
 
-GraphicsPath* round_rect(RectF r, float rad)
-{
-    auto* p = new GraphicsPath();
-    float d = rad * 2;
-    p->AddArc(r.X, r.Y, d, d, 180, 90);
-    p->AddArc(r.X + r.Width - d, r.Y, d, d, 270, 90);
-    p->AddArc(r.X + r.Width - d, r.Y + r.Height - d, d, d, 0, 90);
-    p->AddArc(r.X, r.Y + r.Height - d, d, d, 90, 90);
-    p->CloseFigure();
-    return p;
-}
+/* round_rect, the glyph colours, g_label, key_glyph and btn_glyph live in cv_port_glyphs.h (shared with the in-game menus). */
+using cv_port_glyphs::round_rect;
+using cv_port_glyphs::G_LINE;using cv_port_glyphs::G_FILL;using cv_port_glyphs::G_INK;using cv_port_glyphs::G_DIM;
+using cv_port_glyphs::g_label;using cv_port_glyphs::key_glyph;using cv_port_glyphs::btn_glyph;
 
 void text(Graphics& gr, const std::wstring& t, float x, float y, const Font& f, const Color& c,
           StringAlignment h = StringAlignmentNear, float w = 0, float hh = 0)
@@ -1047,169 +1075,6 @@ void text(Graphics& gr, const std::wstring& t, float x, float y, const Font& f, 
     else { StringFormat s2; gr.DrawString(t.c_str(), -1, &f, PointF(x, y), &s2, &b); }
 }
 
-/* Controller button icons, drawn as vectors on a transparent background in
- * one style for both layouts: face buttons are a ring with the symbol or
- * letter in the controller's colour, shoulders/triggers are light shapes with
- * dark labels, sticks are rings, the d-pad is a cross with the pressed arm
- * lit. layout 0 = PlayStation, 1 = Xbox, 2 = Switch; pb is a PB_* position. */
-const Color G_LINE(255, 205, 198, 190), G_FILL(255, 218, 212, 204), G_INK(255, 28, 22, 22),
-            G_DIM(255, 92, 84, 80);
-
-/* Centred on the glyphs' own outline: DrawString pads text with side bearings,
- * which pushed short labels like "R3" or "A" visibly off centre. */
-void g_label(Graphics& gr, const wchar_t* t, RectF r, float px, const Color& c)
-{
-    FontFamily ff(L"Segoe UI");
-    StringFormat sf(StringFormat::GenericTypographic());
-    GraphicsPath p;
-    p.AddString(t, -1, &ff, FontStyleBold, px, PointF(0, 0), &sf);
-    RectF bb; p.GetBounds(&bb);
-    Matrix m; m.Translate(r.X + (r.Width - bb.Width) / 2 - bb.X, r.Y + (r.Height - bb.Height) / 2 - bb.Y);
-    p.Transform(&m);
-    SolidBrush b(c);
-    gr.FillPath(&b, &p);
-}
-/* A keycap like the ones the game shows in keyboard mode (button_icons.cpp):
- * light grey-blue, dark border, the key's short label. */
-void key_glyph(Graphics& gr, int vk, float x, float y, float s)
-{
-    cv_keycap::draw(gr, vk > 0 ? cv_key_cap_label(vk) : L"", x, y, s, s);
-}
-
-void btn_glyph(Graphics& gr, int layout, int pb, float x, float y, float s = 30.0f)
-{
-    const float cx = x + s / 2, cy = y + s / 2, k = s / 26.0f;
-    /* every icon sits on the same dark disc with a light ring */
-    {
-        const float r = 12.0f * k;
-        SolidBrush disc(Color(255, 40, 34, 34)); gr.FillEllipse(&disc, cx - r, cy - r, 2 * r, 2 * r);
-        Pen ring(G_LINE, 1.5f * k); gr.DrawEllipse(&ring, cx - r, cy - r, 2 * r, 2 * r);
-    }
-    if(pb>=CV_AXIS_FIRST&&pb<CV_BINDING_COUNT){
-        int n=pb-CV_AXIS_FIRST,d=n%4;
-        const float dx=d==2?-1.f:d==3?1.f:0.f,dy=d==0?-1.f:d==1?1.f:0.f;
-        Pen inner(G_LINE,1.1f*k);gr.DrawEllipse(&inner,cx-6*k,cy-6*k,12*k,12*k);
-        g_label(gr,n<4?L"L":L"R",RectF(cx-5*k,cy-5*k,10*k,10*k),7*k,G_FILL);
-        PointF tip(cx+dx*10*k,cy+dy*10*k),base(cx+dx*7*k,cy+dy*7*k);
-        PointF tri[]={tip,PointF(base.X-dy*2*k,base.Y+dx*2*k),PointF(base.X+dy*2*k,base.Y-dx*2*k)};
-        SolidBrush arrow(G_FILL);gr.FillPolygon(&arrow,tri,3);return;
-    }
-    SolidBrush fill(G_FILL);
-    switch (pb) {
-    case PB_SOUTH: case PB_EAST: case PB_WEST: case PB_NORTH: {
-        static const Color ps[4] = { Color(255, 124, 178, 240), Color(255, 255, 102, 110),
-                                     Color(255, 222, 140, 210), Color(255, 70, 220, 170) };
-        static const Color xb[4] = { Color(255, 110, 200, 80), Color(255, 240, 80, 70),
-                                     Color(255, 70, 150, 245), Color(255, 245, 200, 50) };
-        const int i = pb - PB_SOUTH;
-        if (layout == 2) {           /* Switch: one cream colour, B at the bottom, A on the right */
-            static const wchar_t* L[4] = { L"B", L"A", L"Y", L"X" };
-            g_label(gr, L[i], RectF(x, y, s, s), 12.0f * k, Color(255, 236, 228, 212));
-            break;
-        }
-        if (layout == 1) {
-            static const wchar_t* L[4] = { L"A", L"B", L"X", L"Y" };
-            /* B's bowls sit right of its stem: centred by outline it still
-             * reads left, so it gets a small optical nudge */
-            const float nudge = (pb == PB_EAST) ? 0.7f * k : 0.0f;
-            g_label(gr, L[i], RectF(x + nudge, y, s, s), 12.0f * k, xb[i]);
-            break;
-        }
-        Pen p(ps[i], 1.9f * k); p.SetLineJoin(LineJoinRound); p.SetStartCap(LineCapRound); p.SetEndCap(LineCapRound);
-        const float a = 5.2f * k;
-        if (pb == PB_SOUTH) { gr.DrawLine(&p, cx - a, cy - a, cx + a, cy + a); gr.DrawLine(&p, cx - a, cy + a, cx + a, cy - a); }
-        else if (pb == PB_EAST) gr.DrawEllipse(&p, cx - a, cy - a, 2 * a, 2 * a);
-        else if (pb == PB_WEST) gr.DrawRectangle(&p, cx - a + 0.5f * k, cy - a + 0.5f * k, 2 * a - k, 2 * a - k);
-        else { PointF tri[3] = { PointF(cx, cy - a - 0.5f * k), PointF(cx + a + 0.5f * k, cy + a * 0.8f),
-                                 PointF(cx - a - 0.5f * k, cy + a * 0.8f) };
-               gr.DrawPolygon(&p, tri, 3); }
-        break; }
-    case PB_L1: case PB_R1: {        /* bumper: a low rounded bar */
-        RectF r(cx - 8.5f * k, cy - 4.5f * k, 17 * k, 9 * k);
-        GraphicsPath* p = round_rect(r, 4 * k); gr.FillPath(&fill, p); delete p;
-        g_label(gr, layout == 1 ? (pb == PB_L1 ? L"LB" : L"RB") : layout == 2 ? (pb == PB_L1 ? L"L" : L"R")
-                                : (pb == PB_L1 ? L"L1" : L"R1"), r, 7.5f * k, G_INK);
-        break; }
-    case PB_L2: case PB_R2: {        /* trigger: tall, rounded on top */
-        RectF r(cx - 6 * k, cy - 7.5f * k, 12 * k, 15 * k);
-        GraphicsPath p;
-        const float d = 10 * k;
-        p.AddArc(r.X, r.Y, d, d, 180, 90);
-        p.AddArc(r.X + r.Width - d, r.Y, d, d, 270, 90);
-        p.AddLine(r.X + r.Width, r.Y + r.Height - 2 * k, r.X + r.Width - 2 * k, r.Y + r.Height);
-        p.AddLine(r.X + 2 * k, r.Y + r.Height, r.X, r.Y + r.Height - 2 * k);
-        p.CloseFigure();
-        gr.FillPath(&fill, &p);
-        g_label(gr, layout == 1 ? (pb == PB_L2 ? L"LT" : L"RT") : layout == 2 ? (pb == PB_L2 ? L"ZL" : L"ZR")
-                                : (pb == PB_L2 ? L"L2" : L"R2"),
-                RectF(r.X, r.Y + 2 * k, r.Width, r.Height - 2 * k), (layout == 2 ? 6.0f : 7.0f) * k, G_INK);
-        break; }
-    case PB_L3: case PB_R3: {        /* stick: an inner ring */
-        const float r2 = 8.5f * k;
-        Pen in(G_DIM, 1.2f * k); gr.DrawEllipse(&in, cx - r2, cy - r2, 2 * r2, 2 * r2);
-        g_label(gr, layout ? (pb == PB_L3 ? L"LS" : L"RS") : (pb == PB_L3 ? L"L3" : L"R3"),
-                RectF(x, y, s, s), 8.5f * k, G_LINE);
-        break; }
-    case PB_UP: case PB_DOWN: case PB_LEFT: case PB_RIGHT: {
-        const float w = 5.6f * k, h = 8.5f * k;   /* arm width, arm length from centre */
-        GraphicsPath p;
-        PointF pts[12] = {
-            PointF(cx - w / 2, cy - h), PointF(cx + w / 2, cy - h), PointF(cx + w / 2, cy - w / 2),
-            PointF(cx + h, cy - w / 2), PointF(cx + h, cy + w / 2), PointF(cx + w / 2, cy + w / 2),
-            PointF(cx + w / 2, cy + h), PointF(cx - w / 2, cy + h), PointF(cx - w / 2, cy + w / 2),
-            PointF(cx - h, cy + w / 2), PointF(cx - h, cy - w / 2), PointF(cx - w / 2, cy - w / 2) };
-        p.AddPolygon(pts, 12);
-        SolidBrush body(Color(255, 74, 66, 66)); gr.FillPath(&body, &p);
-        RectF arm = pb == PB_UP    ? RectF(cx - w / 2, cy - h, w, h - w / 2)
-                  : pb == PB_DOWN  ? RectF(cx - w / 2, cy + w / 2, w, h - w / 2)
-                  : pb == PB_LEFT  ? RectF(cx - h, cy - w / 2, h - w / 2, w)
-                  :                  RectF(cx + w / 2, cy - w / 2, h - w / 2, w);
-        GraphicsPath* ap = round_rect(arm, 1.2f * k); gr.FillPath(&fill, ap); delete ap;
-        break; }
-    case PB_SELECT: {
-        if (layout == 2) {           /* Switch Minus */
-            Pen p(G_LINE, 2.0f * k); p.SetStartCap(LineCapRound); p.SetEndCap(LineCapRound);
-            gr.DrawLine(&p, cx - 5 * k, cy, cx + 5 * k, cy);
-        } else if (layout == 1) {    /* Xbox View: two overlapping windows */
-            Pen p(G_LINE, 1.4f * k);
-            gr.DrawRectangle(&p, cx - 5 * k, cy - 4.5f * k, 7 * k, 6 * k);
-            SolidBrush bk(Color(255, 40, 34, 34)); gr.FillRectangle(&bk, cx - 2 * k, cy - 1.5f * k, 7 * k, 6 * k);
-            gr.DrawRectangle(&p, cx - 2 * k, cy - 1.5f * k, 7 * k, 6 * k);
-        } else {                     /* PS Create: a pill with three rays above it */
-            Pen p(G_LINE, 1.5f * k); p.SetStartCap(LineCapRound); p.SetEndCap(LineCapRound);
-            GraphicsPath* pp = round_rect(RectF(cx - 3 * k, cy - 1 * k, 6 * k, 8.5f * k), 3 * k);
-            gr.DrawPath(&p, pp); delete pp;
-            gr.DrawLine(&p, cx, cy - 3.5f * k, cx, cy - 7 * k);
-            gr.DrawLine(&p, cx - 3.8f * k, cy - 2.8f * k, cx - 6 * k, cy - 5.6f * k);
-            gr.DrawLine(&p, cx + 3.8f * k, cy - 2.8f * k, cx + 6 * k, cy - 5.6f * k);
-        }
-        break; }
-    case PB_START: {                 /* Options / Menu: three lines; Switch Plus */
-        Pen p(G_LINE, layout == 2 ? 2.0f * k : 1.8f * k); p.SetStartCap(LineCapRound); p.SetEndCap(LineCapRound);
-        if (layout == 2) { gr.DrawLine(&p, cx - 5 * k, cy, cx + 5 * k, cy); gr.DrawLine(&p, cx, cy - 5 * k, cx, cy + 5 * k); break; }
-        for (int i = -1; i <= 1; i++) gr.DrawLine(&p, cx - 5 * k, cy + i * 3.6f * k, cx + 5 * k, cy + i * 3.6f * k);
-        break; }
-    case PB_HOME: case PB_TOUCH:
-        if (layout == 2) {           /* Switch Home (a house) and Capture (a ringed square) */
-            if (pb == PB_HOME) {
-                PointF house[7] = { PointF(cx, cy - 6 * k), PointF(cx + 6 * k, cy - 0.5f * k), PointF(cx + 4 * k, cy - 0.5f * k),
-                                    PointF(cx + 4 * k, cy + 5 * k), PointF(cx - 4 * k, cy + 5 * k),
-                                    PointF(cx - 4 * k, cy - 0.5f * k), PointF(cx - 6 * k, cy - 0.5f * k) };
-                gr.FillPolygon(&fill, house, 7);
-                SolidBrush door(Color(255, 40, 34, 34)); gr.FillRectangle(&door, cx - 1.3f * k, cy + 1.5f * k, 2.6f * k, 3.5f * k);
-            } else {
-                Pen p(G_LINE, 1.4f * k);
-                GraphicsPath* sq = round_rect(RectF(cx - 5.5f * k, cy - 5.5f * k, 11 * k, 11 * k), 2 * k); gr.DrawPath(&p, sq); delete sq;
-                gr.DrawEllipse(&p, cx - 2.8f * k, cy - 2.8f * k, 5.6f * k, 5.6f * k);
-            }
-            break;
-        }
-        [[fallthrough]];
-    default:                         /* home / touchpad */
-        g_label(gr, pb == PB_HOME ? (layout ? L"\u2302" : L"PS") : L"T", RectF(x, y, s, s), 9.0f * k, G_LINE);
-        break;
-    }
-}
 void field(Graphics& gr, RectF r, bool hot, bool active)
 {
     SolidBrush bg(active ? Color(255, 48, 20, 20) : (hot ? Color(255, 36, 30, 30) : C_FIELD));
@@ -1259,7 +1124,7 @@ void section(Graphics& gr, const std::wstring& t, float x, float y, float w, con
 
 
 /* Release shown under the sidebar, beside the credit. Bump it per release. */
-const wchar_t* const k_launcher_version = L"v1.6.0";
+const wchar_t* const k_launcher_version = L"v2.4.5";
 extern "C" const wchar_t* cv_launcher_version(void) { return k_launcher_version; }   /* cv_discord.cpp */
 
 /* ---------------------------------------------------------------- updates
@@ -1728,13 +1593,18 @@ void draw_inicio(Graphics& gr,const Font& head,const Font& body,const Font&,cons
    toggle(1,3,bars[g_lang>=0&&g_lang<LANG_COUNT?g_lang:1],g.s.no_letterbox,ID_GRAPHICS_LETTERBOX,!g.running); }
  setting(2,0,T(S_FRAME_LIMIT),fps_name(g.s.fps),g.running||opt30_comparison()?-1:ID_DD_FPS,!g.running&&!opt30_comparison());
  if((g.s.fps==1||pose_device_override()>=0)&&!opt30_comparison())toggle(2,1,std::wstring(T(S_FRAME_GEN))+L" (FSR 3.1)",frame_generation_allowed()&&g.s.frame_generation,ID_GRAPHICS_FRAME_GEN,!g.running&&frame_generation_allowed());
- /* VSync switches live, except in a session running frame generation (its swapchain paces itself). */
- if((g.s.fps==1||pose_device_override()>=0)&&!opt30_comparison()){const bool fg_running=g.running&&g.s.frame_generation&&frame_generation_allowed();
-  toggle(2,2,T(S_VSYNC),!fg_running&&g.s.vsync,ID_GRAPHICS_VSYNC,!fg_running);}
+ /* VSync switches live in both 30 FPS and 60 FPS modes, except when frame generation is running (its swapchain paces itself). */
+ if(!opt30_comparison()){const bool show_fg=(g.s.fps==1||pose_device_override()>=0);
+  const bool fg_running=g.running&&g.s.fps==1&&g.s.frame_generation&&frame_generation_allowed();
+  toggle(2,show_fg?2:1,T(S_VSYNC),!fg_running&&g.s.vsync,ID_GRAPHICS_VSYNC,!fg_running);
+  toggle(2,show_fg?3:2,T(S_FRAME_PACE),!fg_running&&g.s.frame_pace,ID_GRAPHICS_FRAME_PACE,!fg_running);}
  text(gr,cv_enhanced_text::get(g_lang,cv_enhanced_text::RestartApply),x,688,hint_font,C_DIM,StringAlignmentNear,w,24);
  text(gr,cv_dof_help(g_lang),x,718,hint_font,C_DIM,StringAlignmentNear,w,32);
- std::wstring note=T(g.s.fps?S_FPS_NOTE_60:S_FPS_NOTE_30);if(g.s.fps&&g.s.frame_generation&&frame_generation_allowed())note+=L"\n"+std::wstring(T(S_FPS_NOTE_FG));if(g.s.fps&&g.s.vsync)note+=L"\n"+std::wstring(T(S_FPS_NOTE_VSYNC));
- StringFormat sf;sf.SetLineAlignment(StringAlignmentNear);if(g_lang==LANG_AR)sf.SetFormatFlags(StringFormatFlagsDirectionRightToLeft);SolidBrush ink(C_DIM);gr.DrawString(note.c_str(),-1,&hint_font,RectF(x,748,w,60),&sf,&ink);g_page_end=808;
+ std::wstring note=T(g.s.fps?S_FPS_NOTE_60:S_FPS_NOTE_30);if(g.s.fps&&g.s.frame_generation&&frame_generation_allowed())note+=L"\n"+std::wstring(T(S_FPS_NOTE_FG));if(g.s.vsync&&!(g.s.fps&&g.s.frame_generation&&frame_generation_allowed()))note+=L"\n"+std::wstring(T(S_FPS_NOTE_VSYNC));if(g.s.frame_pace&&!opt30_comparison()&&!(g.s.fps&&g.s.frame_generation&&frame_generation_allowed()))note+=L"\n"+std::wstring(T(S_FPS_NOTE_PACE));
+ StringFormat sf;sf.SetLineAlignment(StringAlignmentNear);if(g_lang==LANG_AR)sf.SetFormatFlags(StringFormatFlagsDirectionRightToLeft);SolidBrush ink(C_DIM);
+ /* The note grows with VSync and frame pacing on: size it to its text so no paragraph is clipped and the page scrolls to it. */
+ RectF note_size;gr.MeasureString(note.c_str(),-1,&hint_font,RectF(0,0,w,100000.f),&sf,&note_size);const float note_h=std::max(60.f,note_size.Height+4);
+ gr.DrawString(note.c_str(),-1,&hint_font,RectF(x,748,w,note_h),&sf,&ink);g_page_end=748+note_h;
 }
 
 void path_row(Graphics& gr, float x, float y, const std::wstring& label, const std::wstring& value,
@@ -1813,8 +1683,10 @@ std::wstring shortcut_text(const wchar_t* key, const wchar_t* ps, const wchar_t*
            L"   ·   Switch: " + sw;
 }
 
-constexpr int ID_AUDIO_MUSIC=2780,ID_AUDIO_SFX=2781,ID_BATTLE=2782;
-RectF g_audio_slider[2];
+constexpr int ID_AUDIO_MUSIC=2780,ID_AUDIO_SFX=2781,ID_BATTLE=2782,ID_AUDIO_VOICE=2783;
+RectF g_audio_slider[3];   // music, effects, voices
+static int audio_slider_slot(int id){return id==ID_AUDIO_VOICE?2:id-ID_AUDIO_MUSIC;}
+static bool is_audio_slider(int id){return id==ID_AUDIO_MUSIC||id==ID_AUDIO_SFX||id==ID_AUDIO_VOICE;}
 void srt_slider(Graphics&,int,RectF,int,int,int,const Font&,bool);
 void draw_jogo(Graphics& gr, const Font& head, const Font& body, const Font& fsm)
 {
@@ -1919,15 +1791,16 @@ void draw_jogo(Graphics& gr, const Font& head, const Font& body, const Font& fsm
     const int text_choice=g.s.region_selected==2?0:cv_original_language::text_entry(g.s.original_language,g.s.game_text_ptbr,true);
     dropdown(gr,RectF(x+250,ty,w-250,32),text_choices[text_choice].c_str(),ID_DD_GAME_TEXT,body,!g.running&&g.s.region_selected!=2);
     text(gr,ptbr_ui(3),x,ty+39,fsm,C_DIM,StringAlignmentNear,w,28);
-    const float ay=yy+hh+280,col=(w-28)/2;
+    const float ay=yy+hh+280,col=(w-56)/3;
     text(gr,get(g_lang,Audio),x,ay,head,C_TEXT);
-    for(int i=0;i<2;i++){
+    for(int i=0;i<3;i++){
         const float xx=x+i*(col+28);
-        text(gr,get(g_lang,i?Effects:Music),xx,ay+42,body,C_TEXT);
-        srt_slider(gr,i?ID_AUDIO_SFX:ID_AUDIO_MUSIC,RectF(xx,ay+72,col,32),i?g.s.sfx_volume:g.s.music_volume,0,100,body,true);
+        const int sid=i==0?ID_AUDIO_MUSIC:i==1?ID_AUDIO_VOICE:ID_AUDIO_SFX;
+        text(gr,get(g_lang,i==0?Music:i==1?Voices:Effects),xx,ay+42,body,C_TEXT);
+        srt_slider(gr,sid,RectF(xx,ay+72,col,32),i==0?g.s.music_volume:i==1?g.s.voice_volume:g.s.sfx_volume,0,100,body,true);
     }
     g_page_end=std::max(g_page_end,ay+149);
-    text(gr,get(g_lang,MusicHelp),x,ay+119,fsm,C_DIM,StringAlignmentNear,w,30);
+    text(gr,std::wstring(get(g_lang,MusicHelp))+L" "+get(g_lang,VoicesHelp),x,ay+119,fsm,C_DIM,StringAlignmentNear,w,30);
 
 
 }
@@ -2004,6 +1877,73 @@ void draw_enhancement(Graphics& gr,float x,float& y,float w,int option,const Fon
                 enhancement_text(g_lang,option,false),enhancement_text(g_lang,option,true),body,fsm);
     y+=62;
 }
+/* Door skip 4-mode mutually-exclusive selector (Off / Classic / Fast / Supreme)
+ * paired with the independent elevator/submarine skip toggle in the same card. */
+void door_skip_card(Graphics& gr, float x, float y, float w, const Font& body, const Font& fsm)
+{
+    const float h = 152.0f;
+    const int mode = std::clamp(g.s.door_skip_mode, 0, 3);
+    const bool skip_on = g.s.enhancements[E_SKIP_TRANSITIONS] != 0;
+    const bool skip_usable = !g.running;
+    const int skip_id = ID_ENHANCEMENT + E_SKIP_TRANSITIONS;
+    RectF card(x, y, w, h);
+    GraphicsPath* cp = round_rect(card, 6);
+    SolidBrush cb(C_PANEL); gr.FillPath(&cb, cp);
+    Pen cbd((mode > 0 || skip_on) ? C_RED : C_FIELD_BD, 1); gr.DrawPath(&cbd, cp); delete cp;
+
+    const Color foot_c(255, 120, 110, 104);
+    text(gr, T(S_PATCH_DOOR_T), x + 14, y + 6, body, C_TEXT, StringAlignmentNear, w - 260, 22);
+
+    const float gap = 8.0f;
+    const float bw = (w - 28.0f - gap * 3.0f) / 4.0f;
+    for (int m = 0; m < 4; ++m) {
+        RectF r(x + 14.0f + m * (bw + gap), y + 32.0f, bw, 30.0f);
+        const bool sel = (mode == m);
+        const bool hot = (g.hover == ID_DOOR_MODE + m);
+        GraphicsPath* bp = round_rect(r, 4);
+        SolidBrush bb(sel ? (hot ? C_RED_HI : C_RED) : (hot ? C_HOVER : C_FIELD));
+        gr.FillPath(&bb, bp);
+        Pen bpen(sel ? C_RED_HI : C_FIELD_BD, 1);
+        gr.DrawPath(&bpen, bp);
+        delete bp;
+        text(gr, cv_door_skip_text::label(g_lang, m), r.X, r.Y, body,
+             (sel || hot) ? C_TEXT : C_DIM, StringAlignmentCenter, r.Width, r.Height);
+        hit(r.X, r.Y, r.Width, r.Height, ID_DOOR_MODE + m);
+    }
+
+    /* Credits, always shown at the bottom right, by the modes' own names:
+     * Classic is Kapdap's RPCS3 patch; Fast and Supreme are Kastiel's
+     * (cv_fast_door.cpp). Built from the button labels, so every language
+     * reads it with no extra text to translate. */
+    const std::wstring credit = std::wstring(cv_door_skip_text::label(g_lang, 1)) + L": Kapdap (RPCS3)  ·  " +
+        cv_door_skip_text::label(g_lang, 2) + L" / " + cv_door_skip_text::label(g_lang, 3) + L": Kastiel";
+    RectF credit_box;
+    gr.MeasureString(credit.c_str(), -1, &fsm, PointF(0, 0), &credit_box);
+    const float credit_w = std::min(credit_box.Width + 4.0f, (w - 28.0f) * 0.5f);
+    text(gr, credit, x + w - 14 - credit_w, y + 68, fsm, foot_c, StringAlignmentFar, credit_w, 20);
+    text(gr, cv_door_skip_text::desc(g_lang, mode), x + 14, y + 68, fsm, C_DIM,
+         StringAlignmentNear, w - 28 - credit_w - 12, 20);
+
+    /* Independent elevator & submarine animation skip toggle inside the same card */
+    const float ty = y + 96.0f, th = 50.0f;
+    const bool skip_hot = skip_usable && g.hover == skip_id;
+    if (skip_hot) {
+        RectF hr(x + 4.0f, ty, w - 8.0f, th);
+        GraphicsPath* hp = round_rect(hr, 4);
+        SolidBrush hb(C_HOVER); gr.FillPath(&hb, hp); delete hp;
+    }
+    RectF sw(x + w - 56, ty + (th - 22) / 2, 40, 22);
+    GraphicsPath* sp = round_rect(sw, 11);
+    SolidBrush sb(skip_on ? C_RED : skip_usable ? Color(255, 60, 52, 52) : Color(255, 40, 36, 36)); gr.FillPath(&sb, sp); delete sp;
+    SolidBrush knob(skip_usable ? C_TEXT : Color(255, 90, 84, 84));
+    gr.FillEllipse(&knob, skip_on ? sw.X + sw.Width - 19 : sw.X + 3, sw.Y + 3, 16.0f, 16.0f);
+    text(gr, enhancement_text(g_lang, E_SKIP_TRANSITIONS, false), x + 14, ty + 5, body,
+         skip_usable ? C_TEXT : C_DIM, StringAlignmentNear, w - 90, 22);
+    text(gr, enhancement_text(g_lang, E_SKIP_TRANSITIONS, true), x + 14, ty + 26, fsm, C_DIM,
+         StringAlignmentNear, w - 90, 20);
+    if (skip_usable) hit(x + 4.0f, ty, w - 8.0f, th, skip_id);
+}
+
 void draw_patches(Graphics& gr, const Font& head, const Font& body, const Font& fsm)
 {
     float x = SIDE + 32.0f, y = 34;
@@ -2012,14 +1952,30 @@ void draw_patches(Graphics& gr, const Font& head, const Font& body, const Font& 
     text(gr, T(S_PATCHES_HINT),
          x, y + 32, fsm, C_DIM, StringAlignmentNear, w, 20);
     y += 74;
-    /* the port's own patches: two lines each, the credit beside the title */
+    /* the port's own patches: door skip uses a mutually-exclusive 4-mode card */
     for (int i = 0; i < NPATCHES; i++) {
         if (is_cheat(i)) continue;   /* on the Cheats page */
+        if (i == 0) {
+            door_skip_card(gr, x, y, w, body, fsm);
+            y += 158;
+            patch_card(gr, x, y, w, 56, g.s.enhancements[E_FAST_INVENTORY], !g.running, ID_ENHANCEMENT + E_FAST_INVENTORY,
+                       enhancement_text(g_lang, E_FAST_INVENTORY, false), enhancement_text(g_lang, E_FAST_INVENTORY, true),
+                       T(S_PATCH_LOGO_C), false, body, fsm);
+            y += 62;
+            patch_card(gr, x, y, w, 56, g.s.enhancements[E_HOLD_DOOR], !g.running, ID_ENHANCEMENT + E_HOLD_DOOR,
+                       enhancement_text(g_lang, E_HOLD_DOOR, false), enhancement_text(g_lang, E_HOLD_DOOR, true),
+                       T(S_PATCH_LOGO_C), false, body, fsm);
+            y += 62;
+            continue;
+        }
         patch_card(gr, x, y, w, 50, g.s.patch[i], true, ID_PATCH + i, T(k_patches[i].title), T(k_patches[i].desc),
                    T(k_patches[i].credit), false, body, fsm);
         y += 56;
     }
-    draw_enhancement(gr,x,y,w,E_NOTICES,body,fsm);
+    patch_card(gr, x, y, w, 56, g.s.enhancements[E_NOTICES], !g.running, ID_ENHANCEMENT + E_NOTICES,
+               enhancement_text(g_lang, E_NOTICES, false), enhancement_text(g_lang, E_NOTICES, true),
+               T(S_PATCH_LOGO_C), false, body, fsm);
+    y += 62;
     /* patches from files: made by the player or shared by others */
     y += 10;
     section(gr, T(S_PATCH_CUSTOM_T), x, y, w, head);
@@ -2518,14 +2474,14 @@ std::wstring srt_language_value() {return g.s.srt_language?k_lang_name[cv_srt_i1
 RectF g_srt_slider[3];   /* ID_SRT_SCALE, ID_SRT_OPACITY, ID_SRT_INV_SCALE */
 float g_srt_preview_y = 0;
 RectF srt_slider_rect(int id) {
-    if(id==ID_AUDIO_MUSIC||id==ID_AUDIO_SFX)return g_audio_slider[id-ID_AUDIO_MUSIC];
+    if(is_audio_slider(id))return g_audio_slider[audio_slider_slot(id)];
     if(id==ID_RUMBLE)return RectF(SIDE+32.f+310,g_rumble_y,360,32);
     return g_srt_slider[id==ID_SRT_SCALE?0:id==ID_SRT_OPACITY?1:2];
 }
 /* Draws the slider in r (the value goes in the last 72 pixels); a disabled
  * one is dimmed and takes no clicks. */
 void srt_slider(Graphics& gr,int id,RectF r,int value,int minimum,int maximum,const Font& body,bool enabled) {
-    if(id==ID_AUDIO_MUSIC||id==ID_AUDIO_SFX){r.Width-=72;g_audio_slider[id-ID_AUDIO_MUSIC]=r;}
+    if(is_audio_slider(id)){r.Width-=72;g_audio_slider[audio_slider_slot(id)]=r;}
     else if(id!=ID_RUMBLE){r.Width-=72;g_srt_slider[id==ID_SRT_SCALE?0:id==ID_SRT_OPACITY?1:2]=r;}
     const float left=r.X+8,span=r.Width-16,cy=r.Y+16;
     const float thumb=left+span*cv_launcher_controls::slider_fraction(value,minimum,maximum);
@@ -2619,16 +2575,17 @@ void draw_srt(Graphics& gr,const Font& head,const Font& body,const Font& fsm)
     auto label3=[&](const std::wstring& t,float left,float top){text(gr,t,left,top,fsm,C_DIM,StringAlignmentNear,c3,20);};
     float y=156;
     heading(slt(st::SEC_SHOW),y);y+=38;
-    const int names[]={S_SRT_NAME,S_SRT_HEALTH,S_SRT_TIME,S_SRT_STATS,S_SRT_INVENTORY};
-    for(int i=0;i<5;i++)option_card(gr,cols3[i%3],y+(i/3)*42.f,c3,36,g.s.srt_parts[i],ID_SRT_PART+i,T(names[i]),L"",body,fsm);
+    const int names[]={S_SRT_NAME,S_SRT_HEALTH,S_SRT_TIME,S_SRT_STATS,S_SRT_INVENTORY,S_SRT_LRT};
+    const int order[]={0,1,2,5,3,4};
+    for(int k=0;k<6;k++){int i=order[k];option_card(gr,cols3[k%3],y+(k/3)*42.f,c3,36,g.s.srt_parts[i],ID_SRT_PART+i,T(names[i]),L"",body,fsm);}
     {
-        const float top=y+42,dw=std::min(110.f,c3*0.4f);
-        RectF card(x3,top,c3,36);GraphicsPath* cp=round_rect(card,6);
+        const float top=y+84,dw=std::min(110.f,c3*0.4f);
+        RectF card(x,top,c3,36);GraphicsPath* cp=round_rect(card,6);
         SolidBrush cb(C_PANEL);gr.FillPath(&cb,cp);Pen cbd(C_FIELD_BD,1);gr.DrawPath(&cbd,cp);delete cp;
-        text(gr,T(S_SRT_ENEMIES),x3+14,top,body,C_TEXT,StringAlignmentNear,c3-dw-34,36);
-        dropdown(gr,RectF(x3+c3-10-dw,top+3,dw,30),srt_enemy_value(g.s.srt_enemies),ID_DD_SRT_ENEMIES,body);
+        text(gr,T(S_SRT_ENEMIES),x+14,top,body,C_TEXT,StringAlignmentNear,c3-dw-34,36);
+        dropdown(gr,RectF(x+c3-10-dw,top+3,dw,30),srt_enemy_value(g.s.srt_enemies),ID_DD_SRT_ENEMIES,body);
     }
-    y+=92;
+    y+=134;
     heading(slt(st::SEC_LOOK),y);y+=38;
     label3(T(S_SRT_LANGUAGE),x,y);
     dropdown(gr,RectF(x,y+21,c3,30),srt_language_value(),ID_DD_SRT_LANGUAGE,body);
@@ -2872,6 +2829,7 @@ void draw_atalhos(Graphics& gr, const Font& head, const Font& body, const Font& 
     swprintf(maps, 300, T(S_SC_MAPS), T(S_NAV_ITEMS));
     struct Row { const wchar_t* key; const wchar_t* ps; const wchar_t* xb; const wchar_t* sw; const wchar_t* what; };
     const Row rows[] = {
+        { L"F2", L"\nSelect+Start", L"\nBack+Start", L"\nMinus+Plus", T(S_SC_TITLE_RET) },   /* fixed, not rebindable: return to the title screen */
         { L"Insert / F5", L"L3", L"LS", L"LS", T(S_SC_MENU) },
         { L"F6", L"△", L"Y", L"X", items },
         { L"F7", L"○", L"B", L"A", maps },
@@ -3215,8 +3173,8 @@ void apply_live(bool restore_menu = true)
     cv_trophy_popup::corner(g.s.trophy_corner);
     cv_test_tools_enable(g.s.test_tools);
     cv_item_menu_enable(g.s.items_menu);
-    cv_cheats_set(g.s.patch[2],g.s.patch[3]);
-    cv_enhanced_set(8,g.s.music_volume);cv_enhanced_set(9,g.s.sfx_volume);cv_enhanced_set(10,g.s.battle_unlocked);cv_enhanced_set(11,g.s.film_filter);cv_enhanced_set(12,g.s.dynamic_shadows);cv_enhanced_set(13,g.s.combat_hud);cv_enhanced_set(14,g.s.manual_reload);cv_manual_reload_bindings_set(g.s.reload_key,g.s.reload_button);cv_quick::configure(g.s.quick);
+    cv_cheats_set(g.s.patch[2],g.s.patch[3],g.s.patch[4]);
+    cv_enhanced_set(8,g.s.music_volume);cv_enhanced_set(9,g.s.sfx_volume);cv_enhanced_set(15,g.s.voice_volume);cv_enhanced_set(10,g.s.battle_unlocked);cv_enhanced_set(11,g.s.film_filter);cv_enhanced_set(12,g.s.dynamic_shadows);cv_enhanced_set(13,g.s.combat_hud);cv_enhanced_set(14,g.s.manual_reload);cv_manual_reload_bindings_set(g.s.reload_key,g.s.reload_button);cv_quick::configure(g.s.quick);
     cv_focus_pause_enable(g.s.focus_pause);
     cv_focus_pause_label(T(S_PAUSED));
     if (!g.running) return;
@@ -3236,11 +3194,15 @@ void apply_live(bool restore_menu = true)
     rsx_d3d12_set_color_adjust(g.s.brightness, g.s.contrast);
     rsx_d3d12_set_saturation(g.s.saturation);
     rsx_d3d12_set_sharpness(g.s.sharpness);
-    if(g.s.fps==1&&!opt30_comparison()&&!(g.s.frame_generation&&frame_generation_allowed()))rsx_d3d12_set_vsync(g.s.vsync);
+    if(!opt30_comparison()&&!(g.s.fps==1&&g.s.frame_generation&&frame_generation_allowed()))rsx_d3d12_set_vsync(g.s.vsync);
+    rsx_d3d12_set_frame_pace(frame_pace_target(g.s));
     g_pad_shortcut_chords=1;
     cellpad_set_map(&g.s.btn[0][0], &g.s.key[0][0]);
     set_map_env();
+    g.s.patch[0] = (g.s.door_skip_mode > 0);
     for (int i = 0; i < NPATCHES; i++) ps3_patch_set(k_patches[i].id, g.s.patch[i]);
+    ps3_patch_set("cv_door_fast",    g.s.door_skip_mode >= 2 ? 1 : 0);
+    ps3_patch_set("cv_door_supreme", g.s.door_skip_mode >= 3 ? 1 : 0);
 }
 
 void show_menu()
@@ -3279,15 +3241,17 @@ void sync_srt_positions() {
 }
 const UINT WM_TEST_MAPS = WM_APP + 20;
 const UINT WM_ITEM_MENU = WM_APP + 21;
+const UINT WM_TITLE_RETURN = WM_APP + 22;   /* F2 / L1+L2+R1+R2+Start+Select: the return-to-title box (cv_title_return.cpp) */
 static_assert(WM_PC_SETTINGS_READ_EFFECTS!=WM_TOGGLE_TEXTURES && WM_PC_SETTINGS_READ_EFFECTS!=WM_TOGGLE_SRT &&
-              WM_PC_SETTINGS_READ_EFFECTS!=WM_TEST_MAPS && WM_PC_SETTINGS_READ_EFFECTS!=WM_ITEM_MENU,
+              WM_PC_SETTINGS_READ_EFFECTS!=WM_TEST_MAPS && WM_PC_SETTINGS_READ_EFFECTS!=WM_ITEM_MENU && WM_PC_SETTINGS_READ_EFFECTS!=WM_TITLE_RETURN,
               "Native settings message must not consume launcher shortcuts");
-/* F5..F10 in the game window: the options menu (Insert as well), the item
+/* F2 (return to the title) and F5..F10 in the game window: the options menu (Insert as well), the item
  * menu, the maps, the SRT and the texture mods; F10 (a screenshot) is the
  * game window's own. */
 void key_hook(unsigned vk) { if (vk == VK_F9) PostMessageW(g.hwnd, WM_TOGGLE_TEXTURES, 0, 0);
     else if(vk==VK_F5)menu_hook();
     else if(vk==VK_F6)PostMessageW(g.hwnd,WM_ITEM_MENU,0,0);
+    else if(vk==VK_F2)PostMessageW(g.hwnd,WM_TITLE_RETURN,PAD_INPUT_KEYBOARD,0);
     else if(vk==VK_F8)PostMessageW(g.hwnd,WM_TOGGLE_SRT,0,0);
     else if(vk==VK_F7)PostMessageW(g.hwnd,WM_TEST_MAPS,PAD_INPUT_KEYBOARD,0); }   /* game window thread */
 /* F9 in the game or R1+R2+L1+L2+square on a controller: texture mods on or off at once,
@@ -3337,12 +3301,12 @@ void changed()
 /* The SRT's size and opacity, and the vibration strength (Controles). */
 void update_srt_slider(int id,int x) {
     const RectF r=srt_slider_rect(id);
-    const bool audio=id==ID_AUDIO_MUSIC||id==ID_AUDIO_SFX;
-    int& value=id==ID_AUDIO_MUSIC?g.s.music_volume:id==ID_AUDIO_SFX?g.s.sfx_volume:id==ID_RUMBLE?g.s.rumble:id==ID_SRT_SCALE?g.s.srt_scale:id==ID_SRT_INV_SCALE?g.s.srt_inventory_scale:g.s.srt_opacity;
+    const bool audio=is_audio_slider(id);
+    int& value=id==ID_AUDIO_MUSIC?g.s.music_volume:id==ID_AUDIO_SFX?g.s.sfx_volume:id==ID_AUDIO_VOICE?g.s.voice_volume:id==ID_RUMBLE?g.s.rumble:id==ID_SRT_SCALE?g.s.srt_scale:id==ID_SRT_INV_SCALE?g.s.srt_inventory_scale:g.s.srt_opacity;
     const int next=cv_launcher_controls::slider_value(float(x),r.X+8,r.Width-16,(id==ID_SRT_SCALE||id==ID_SRT_INV_SCALE)?50:0,(audio||id==ID_SRT_OPACITY)?100:200);
     if(next==value)return;
     value=next;g.srt_drag_dirty=true;
-    if(audio)cv_enhanced_set(id==ID_AUDIO_MUSIC?8:9,value);else if(id==ID_RUMBLE)set_rumble_env();else set_srt_env();
+    if(audio)cv_enhanced_set(id==ID_AUDIO_MUSIC?8:id==ID_AUDIO_VOICE?15:9,value);else if(id==ID_RUMBLE)set_rumble_env();else set_srt_env();
     InvalidateRect(g.hwnd,NULL,FALSE);
 }
 void finish_srt_drag() {
@@ -3477,9 +3441,15 @@ void click(int id)
     else if(id==ID_GRAPHICS_SHADOWS){g.s.dynamic_shadows=!g.s.dynamic_shadows;changed();}
     else if(id==ID_GRAPHICS_LETTERBOX){g.s.no_letterbox=!g.s.no_letterbox;changed();}
     else if(id==ID_GRAPHICS_DOF&&!g.running){g.s.enhancements[E_DOF]=!g.s.enhancements[E_DOF];changed();}
-    else if(id==ID_GRAPHICS_FRAME_GEN&&!g.running&&frame_generation_allowed()){g.s.frame_generation=!g.s.frame_generation;if(g.s.frame_generation)g.s.vsync=0;changed();}
-    else if(id==ID_GRAPHICS_VSYNC&&!(g.running&&g.s.frame_generation&&frame_generation_allowed())){g.s.vsync=!g.s.vsync;if(g.s.vsync&&!g.running)g.s.frame_generation=0;changed();}
+    else if(id==ID_GRAPHICS_FRAME_GEN&&!g.running&&frame_generation_allowed()){g.s.frame_generation=!g.s.frame_generation;if(g.s.frame_generation){g.s.vsync=0;g.s.frame_pace=0;}changed();}
+    else if(id==ID_GRAPHICS_VSYNC&&!(g.running&&g.s.fps==1&&g.s.frame_generation&&frame_generation_allowed())){g.s.vsync=!g.s.vsync;if(g.s.vsync&&!g.running)g.s.frame_generation=0;changed();}
+    else if(id==ID_GRAPHICS_FRAME_PACE&&!(g.running&&g.s.fps==1&&g.s.frame_generation&&frame_generation_allowed())){g.s.frame_pace=!g.s.frame_pace;if(g.s.frame_pace&&!g.running)g.s.frame_generation=0;changed();}
     else if(id>=ID_ENHANCEMENT&&id<ID_ENHANCEMENT+int(E_COUNT)&&id!=ID_ENHANCEMENT+int(E_SMOOTH)&&(!g.running||id==ID_ENHANCEMENT+int(E_HIDE)||id==ID_ENHANCEMENT+int(E_DIRECT))){g.s.enhancements[id-ID_ENHANCEMENT]^=true;changed();}
+    else if (id >= ID_DOOR_MODE && id < ID_DOOR_MODE + 4) {
+        g.s.door_skip_mode = id - ID_DOOR_MODE;
+        g.s.patch[0] = (g.s.door_skip_mode > 0);
+        changed();
+    }
     else if (id >= ID_PATCH && id < ID_PATCH + NPATCHES) { g.s.patch[id - ID_PATCH] ^= true; changed(); }
     else if (id == ID_DD_ORIGINAL_LANGUAGE || id == ID_DD_MANUAL_RELOAD || id == ID_DD_COMBAT_HUD || id == ID_DD_GAME_TEXT || id == ID_DD_TROPHY_CORNER || id == ID_DD_TROPHY_FILTER || id == ID_DD_MODE || id == ID_DD_RES || id == ID_DD_AA || id == ID_DD_FPS || id == ID_DD_POSE_DEVICE || id == ID_DD_SHARP || id == ID_DD_LANG || id==ID_DD_SRT_ENEMIES || id==ID_DD_SRT_CORNER || id==ID_DD_SRT_LANGUAGE || id == ID_DD_OV_CORNER || id == ID_DD_OV_LAYOUT || id == ID_DD_OV_SIZE || id == ID_DD_OV_BG || id == ID_DD_SRT_INVPOS || id == ID_DD_SRT_WINDOW || id == ID_DD_SRT_BOSSBAR) {
         g.open_dd = id; g.dd_scroll = 0;
@@ -3609,7 +3579,7 @@ void click(int id)
         changed();
     }
     else if(id==ID_SRT)toggle_srt();
-    else if(id>=ID_SRT_PART&&id<ID_SRT_PART+5) {g.s.srt_parts[id-ID_SRT_PART]^=true;set_srt_env();changed();}
+    else if(id>=ID_SRT_PART&&id<ID_SRT_PART+6) {g.s.srt_parts[id-ID_SRT_PART]^=true;set_srt_env();changed();}
     else if(id==ID_SRT_FREE){g.s.srt_free=!g.s.srt_free;if(!g.s.srt_free)g.s.srt_separate=false;set_srt_env();changed();}
     else if(id==ID_SRT_SEPARATE){g.s.srt_separate=!g.s.srt_separate;if(g.s.srt_separate){g.s.srt_free=true;g.s.srt_parts[4]=true;}set_srt_env();changed();}
     else if(id==ID_SRT_RESET){g.s.srt_main_x=0;g.s.srt_main_y=0;g.s.srt_inv_x=1000;g.s.srt_inv_y=0;set_env("SRT_RESET_WINDOWS","1");set_srt_env();set_env("SRT_RESET_WINDOWS","");changed();}
@@ -3685,6 +3655,7 @@ LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM wp, LPARAM lp)
         else if (wp == 7) return 0; // Retired anisotropy bridge ID.
         else if(wp==8&&lp>=0&&lp<=100)g.s.music_volume=int(lp);
         else if(wp==9&&lp>=0&&lp<=100)g.s.sfx_volume=int(lp);
+        else if(wp==15&&lp>=0&&lp<=100)g.s.voice_volume=int(lp);
         else if(wp==10&&lp>=0&&lp<=1)g.s.battle_unlocked=lp!=0;
         else if(wp==11&&lp>=0&&lp<=1)g.s.film_filter=lp!=0;
         else if(wp==14&&lp>=0&&lp<=1)g.s.manual_reload=lp!=0;
@@ -3758,7 +3729,7 @@ LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM wp, LPARAM lp)
             g.srt_grab_x=logical_x(GET_X_LPARAM(lp))-panel.X;g.srt_grab_y=logical_y(GET_Y_LPARAM(lp))+g.page_scroll[P_SRT]-panel.Y;
             g.srt_layout_dirty=false;SetCapture(h);return 0;
         }
-        if(g.open_dd<0&&((g.page==P_SRT&&(id==ID_SRT_SCALE||id==ID_SRT_OPACITY||id==ID_SRT_INV_SCALE))||(g.page==P_CONTROLES&&id==ID_RUMBLE)||(g.page==P_JOGO&&(id==ID_AUDIO_MUSIC||id==ID_AUDIO_SFX)))) {
+        if(g.open_dd<0&&((g.page==P_SRT&&(id==ID_SRT_SCALE||id==ID_SRT_OPACITY||id==ID_SRT_INV_SCALE))||(g.page==P_CONTROLES&&id==ID_RUMBLE)||(g.page==P_JOGO&&is_audio_slider(id)))) {
             g.srt_drag=id;g.srt_drag_dirty=false;SetCapture(h);
             update_srt_slider(id,logical_x(GET_X_LPARAM(lp)));InvalidateRect(h,NULL,FALSE);return 0;
         }
@@ -3814,7 +3785,7 @@ LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM wp, LPARAM lp)
     case WM_ACTIVATE:
         if(LOWORD(wp)!=WA_INACTIVE)sync_srt_positions();
         if(LOWORD(wp)==WA_INACTIVE)finish_srt_drag();
-        g_pad_block = g.running && LOWORD(wp) != WA_INACTIVE;   /* the game ignores input under the menu */
+        cv_port_modal::set_launcher(g.running && LOWORD(wp) != WA_INACTIVE);   /* the game ignores input under the menu (one owner: cv_port_modal) */
         /* However it was activated (taskbar, Alt+Tab, a click), come above a
          * fullscreen game, which is topmost; give that up when the game
          * takes the focus back. */
@@ -3844,6 +3815,13 @@ LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM wp, LPARAM lp)
             for(int i=0;i<PAD_PHYS_MAX;i++){PadPhys p{};if(pad_phys_poll(i,&p)&&cv_launcher_controls::chord_active(p.buttons,cv_launcher_controls::items_chord))items_combo|=1u<<i;}
             if(items_combo&~g.items_combo_prev)PostMessageW(g.hwnd,WM_ITEM_MENU,0,0);
             g.items_combo_prev=items_combo;
+            {   /* R1+R2+L1+L2 held, then Start+Select: return to the title screen, as F2 (cv_launcher_controls.h title_chord_rising) */
+                int title_input=PAD_KIND_NONE;bool title_fire=false;
+                for(int i=0;i<PAD_PHYS_MAX;i++){PadPhys p{};if(!pad_phys_poll(i,&p)){g.title_pad_prev[i]=0;continue;}
+                    if(cv_launcher_controls::title_chord_rising(g.title_pad_prev[i],p.buttons)){title_fire=true;title_input=p.kind;}
+                    g.title_pad_prev[i]=p.buttons;}
+                if(title_fire)PostMessageW(g.hwnd,WM_TITLE_RETURN,WPARAM(title_input),0);
+            }
             uint32_t combo = 0;
             for (int i = 0; i < PAD_PHYS_MAX; i++) {
                 PadPhys p; if (!pad_phys_poll(i, &p)) continue;
@@ -3928,6 +3906,7 @@ LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM wp, LPARAM lp)
     if(m==WM_UPDATE) {upd_message(wp,lp);return 0;}
     if(m==WM_TEST_MAPS) {if(g.running)cv_test_tools_show(g.hwnd,g.s.game,g_lang,int(wp));return 0;}
     if(m==WM_ITEM_MENU) {if(g.running&&g.s.items_menu)cv_item_menu_toggle(g.s.game,g_lang);return 0;}   /* off: F6 does nothing */
+    if(m==WM_TITLE_RETURN) {if(g.running)cv_title_return_toggle(g_lang,int(wp));return 0;}
     return DefWindowProcW(h, m, wp, lp);
 }
 
@@ -3975,8 +3954,8 @@ void set_srt_env()
 {
     const int lang=cv_srt_i18n::selection(g.s.srt_language,g_lang);
     set_env("SRT",g.s.srt?"1":"0");
-    const char* keys[]={"SRT_NAME","SRT_HEALTH","SRT_TIME","SRT_STATS","SRT_INVENTORY"};
-    for(int i=0;i<5;i++)set_env(keys[i],g.s.srt_parts[i]?"1":"0");
+    const char* keys[]={"SRT_NAME","SRT_HEALTH","SRT_TIME","SRT_STATS","SRT_INVENTORY","SRT_LRT"};
+    for(int i=0;i<6;i++)set_env(keys[i],g.s.srt_parts[i]?"1":"0");
     set_env("SRT_OPACITY",std::to_string(g.s.srt_opacity));
     set_env("SRT_INVENTORY_POS",g.s.srt_inventory_below?"below":"side");
     set_env("SRT_WINDOW",g.s.srt_window?"1":"0");
@@ -3992,7 +3971,7 @@ void set_srt_env()
     const std::wstring credit=srt_credit_text(lang);
     set_env("SRT_CREDIT",save_utf8(fs::path(credit)));
     const int ids[]={S_SRT_HEALTH,S_SRT_TIME,S_SRT_SAVE,S_SRT_RETRY,S_SRT_ENEMIES,S_SRT_INVENTORY,S_SRT_EQUIPPED,
-        S_SRT_FINE,S_SRT_CAUTION,S_SRT_DANGER,S_SRT_POISON,S_SRT_GAS,S_SRT_DEAD,S_SRT_WAIT,S_SRT_EMPTY,S_SRT_BOSS,S_SRT_PHASE};
+        S_SRT_FINE,S_SRT_CAUTION,S_SRT_DANGER,S_SRT_POISON,S_SRT_GAS,S_SRT_DEAD,S_SRT_WAIT,S_SRT_EMPTY,S_SRT_BOSS,S_SRT_PHASE,S_SRT_LRT};
     std::wstring words;for(int id:ids) {if(!words.empty())words+=L"|";words+=k_str[lang][id];}
     set_env("SRT_TEXT",save_utf8(fs::path(words)));cv_srt_configure_env();
 }
@@ -4061,21 +4040,34 @@ HANDLE s_play_ev;
 extern "C" int npdrm_self_decrypt(const char* self_path, const char* rap_path, const char* out_path);
 extern "C" int edat_sha1_file(const char* path, unsigned char out[20]);
 
-/* True if the ELF is the exact one the recompiled code came from. */
-bool eboot_matches(const std::string& elf)
+/* The SHA-1 of a file as 40 lowercase hex digits, or "" if it cannot be read. */
+std::string file_sha1_hex(const std::string& path)
 {
     unsigned char h[20];
-    if (edat_sha1_file(elf.c_str(), h) != 0) return false;
+    if (edat_sha1_file(path.c_str(), h) != 0) return "";
     char hex[41];
     for (int i = 0; i < 20; i++) snprintf(hex + 2 * i, 3, "%02x", h[i]);
-    return strcmp(hex, GAME_ELF_SHA1) == 0;
+    return hex;
+}
+
+/* True if the ELF is the exact one the recompiled code came from (or, for the
+ * Japanese version, the other edition with the same code: elf_sha1_alt). */
+bool eboot_matches(const std::string& elf)
+{
+    const std::string hex = file_sha1_hex(elf);
+    if (hex.empty()) return false;
+    const char* alt = own_version().elf_sha1_alt;
+    return hex == GAME_ELF_SHA1 || (alt && hex == alt);
 }
 
 /* The game runs from the plain ELF. A PSN copy only has the encrypted
  * EBOOT.BIN, so it is decrypted once with the .rap (the same steps RPCS3
  * takes) into eboot_cache beside the shader cache, and reused while it is
- * newer than the EBOOT.BIN. A folder that already holds a decrypted
- * USRDIR/EBOOT.elf and no EBOOT.BIN is used as it is. */
+ * newer than the EBOOT.BIN and was made from this same EBOOT.BIN (its SHA-1
+ * is kept in EBOOT.src beside it): two folders of one version, such as the
+ * two Japanese editions, share the cache path, and an ELF decrypted from one
+ * must not be run with the other's files. A folder that already holds a
+ * decrypted USRDIR/EBOOT.elf and no EBOOT.BIN is used as it is. */
 int prepare_eboot()
 {
     std::error_code ec;
@@ -4094,15 +4086,23 @@ int prepare_eboot()
     const std::wstring rap = rap_for_game(g.s, GAME_CODE);
     wchar_t cwd[MAX_PATH]; GetCurrentDirectoryW(MAX_PATH, cwd);
     const fs::path out = fs::path(cwd) / L"eboot_cache" / GAME_CODE / L"EBOOT.elf";
+    const fs::path src = out.parent_path() / L"EBOOT.src";
     g.eboot = narrow(out.wstring());
-    if (!fs::exists(out, ec) || fs::last_write_time(out, ec) < fs::last_write_time(bin, ec)) {
+    const std::string bin_sha1 = file_sha1_hex(narrow(bin.wstring()));
+    std::string cached_from;
+    { std::ifstream f(src); std::getline(f, cached_from); }
+    if (!fs::exists(out, ec) || fs::last_write_time(out, ec) < fs::last_write_time(bin, ec) ||
+        bin_sha1.empty() || cached_from != bin_sha1) {
         /* An empty licence is tried too: a free-licence EBOOT needs none. */
         fs::create_directories(out.parent_path(), ec);
+        fs::remove(src, ec);
         if (npdrm_self_decrypt(narrow(bin.wstring()).c_str(), narrow(rap).c_str(), g.eboot.c_str()) != 0)
             return S_DECRYPT_FAIL;
+        std::ofstream(src) << bin_sha1 << '\n';
     }
     if (eboot_matches(g.eboot)) return 0;
     fs::remove(out, ec);            /* not this version: do not keep it as a cache */
+    fs::remove(src, ec);
     return S_EBOOT_MISMATCH;
 }
 
@@ -4222,8 +4222,11 @@ void start_game()
         /* Existing CPU/GPU benchmarks remain comparable after saving FSR on. */
         set_env("CV_FSR_FRAME_GENERATION",!fps_unlocked&&s.frame_generation&&frame_generation_allowed()?"1":"");
     }
-    std::fprintf(stderr,"[FRAME-PACING] region=%s smooth=%d fps60=%d fg_requested=%d legacy_pose_interpolation=%s\n",CV_TITLE_ID,int(native_camera),int(s.fps==1),int(s.frame_generation),native_camera?"off":"on");
-    set_env("VSYNC",!opt30_comparison()&&!fps_diagnostic&&s.fps==1&&s.vsync&&!(s.frame_generation&&frame_generation_allowed())?"1":"");
+    const int pace_hz=fps_diagnostic?0:frame_pace_target(s);
+    std::fprintf(stderr,"[FRAME-PACING] region=%s smooth=%d fps60=%d fg_requested=%d legacy_pose_interpolation=%s vsync=%d pace_hz=%d\n",CV_TITLE_ID,int(native_camera),int(s.fps==1),int(s.frame_generation),native_camera?"off":"on",int(s.vsync),pace_hz);
+    set_env("CV_FRAME_PACE",pace_hz?"1":"");
+    set_env("CV_FRAME_PACE_HZ",pace_hz==60?"60":pace_hz==30?"30":"");
+    set_env("VSYNC",!opt30_comparison()&&!fps_diagnostic&&s.vsync&&!(s.fps==1&&s.frame_generation&&frame_generation_allowed())?"1":"");
     if(!fps_diagnostic) {
         for(const char* name:{"CV_POSE_PROFILE","CV_POSE_SEARCH_PROFILE","CV_FRAME_PROFILE",
                              "CV_FRAME_DETAIL","CV_PRODUCER_PROFILE"})set_env(name,"");
@@ -4237,11 +4240,14 @@ void start_game()
     rsx_d3d12_set_sharpness(s.sharpness);
     set_icon_env();
     set_rumble_env();
+    s.patch[0] = (s.door_skip_mode > 0);
     std::string pl;
     for (int i = 0; i < NPATCHES; i++)
         if (s.patch[i]) pl += (pl.empty() ? "" : ",") + std::string(k_patches[i].id);
+    if (s.door_skip_mode >= 2) pl += (pl.empty() ? "" : ",") + std::string("cv_door_fast");
+    if (s.door_skip_mode >= 3) pl += (pl.empty() ? "" : ",") + std::string("cv_door_supreme");
     set_env("PS3_PATCHES", pl);
-    cv_cheats_set(s.patch[2],s.patch[3]);
+    cv_cheats_set(s.patch[2],s.patch[3],s.patch[4]);
     cv_item_menu_enable(s.items_menu);
     cv_focus_pause_enable(s.focus_pause);   /* also when nothing changed before Jogar */
     cv_focus_pause_label(T(S_PAUSED));
@@ -4294,7 +4300,7 @@ DWORD WINAPI launcher_thread(void*)
     GdiplusStartup(&gtok, &gsi, NULL);
     g.s = load_settings();
     refresh_game_menu_language();
-    cv_enhanced_set(8,g.s.music_volume);cv_enhanced_set(9,g.s.sfx_volume);cv_enhanced_set(10,g.s.battle_unlocked);cv_enhanced_set(11,g.s.film_filter);cv_enhanced_set(12,g.s.dynamic_shadows);cv_enhanced_set(13,g.s.combat_hud);cv_enhanced_set(14,g.s.manual_reload);cv_manual_reload_bindings_set(g.s.reload_key,g.s.reload_button);cv_quick::configure(g.s.quick);
+    cv_enhanced_set(8,g.s.music_volume);cv_enhanced_set(9,g.s.sfx_volume);cv_enhanced_set(15,g.s.voice_volume);cv_enhanced_set(10,g.s.battle_unlocked);cv_enhanced_set(11,g.s.film_filter);cv_enhanced_set(12,g.s.dynamic_shadows);cv_enhanced_set(13,g.s.combat_hud);cv_enhanced_set(14,g.s.manual_reload);cv_manual_reload_bindings_set(g.s.reload_key,g.s.reload_button);cv_quick::configure(g.s.quick);
     init_social_links();
     for(int i=0;i<2;i++)g.social_urls[i]=social_url(i);
     cv_test_tools_enable(g.s.test_tools);
@@ -4386,6 +4392,7 @@ DWORD WINAPI launcher_thread(void*)
     image_fit_forget();
     delete g.brand_logo;g.brand_logo=nullptr;
     delete g.castle;g.castle=nullptr;for(int i=0;i<3;i++){delete g.cover[i];delete g.cover_bg[i];g.cover[i]=g.cover_bg[i]=nullptr;}
+    cv_item_menu::release();cv_archives_release();cv_title_return_release();   /* the menus' images and embedded fonts go before GDI+ does */
     GdiplusShutdown(gtok);
     return 0;
 }
@@ -4467,15 +4474,15 @@ extern "C" int cv_pc_settings_film_read(void){
 }
 extern "C" void cv_pc_settings_change(int which,int value)
 {
-    static const int maximum[]={4,2,2,160,130,200,100,4,100,100,1,1,1,1,1};
+    static const int maximum[]={4,2,2,160,130,200,100,4,100,100,1,1,1,1,1,100};
     if(which==7)return; // Prevent stale callers from re-enabling retired anisotropy.
-    if (which<0 || which>=15 || value<0 || value>maximum[which] || (which==6 && value%10!=0)) return;
+    if (which<0 || which>=16 || value<0 || value>maximum[which] || (which==6 && value%10!=0)) return;
     if (g.hwnd && IsWindow(g.hwnd)) { SendMessageW(g.hwnd,WM_PC_SETTINGS_CHANGE,WPARAM(which),LPARAM(value)); return; }
     if(which==14){cv_enhanced_set(14,value);ini_set(L"jogo",L"recarga_manual",std::to_wstring(value));return;}
     if(which==13){cv_enhanced_set(13,value);ini_set(L"jogo",L"hud_combate",std::to_wstring(value));return;}
     if(which==12){cv_enhanced_set(12,value);ini_set(L"tela",L"sombras_dinamicas",std::to_wstring(value));return;}
     if(which==11){cv_enhanced_set(11,value);ini_set(L"tela",L"filtro_filme",std::to_wstring(value));return;}
-    if(which>=8){cv_enhanced_set(which,value);ini_set(which==10?L"extras":L"audio",which==8?L"musica":which==9?L"efeitos":L"battle_game",std::to_wstring(value));return;}
+    if(which>=8){cv_enhanced_set(which,value);ini_set(which==10?L"extras":L"audio",which==8?L"musica":which==9?L"efeitos":which==15?L"vozes":L"battle_game",std::to_wstring(value));return;}
     int packed=cv_pc_settings_read();
     if(which==0) {
         packed=(packed&~0x70)|(value<<4);
