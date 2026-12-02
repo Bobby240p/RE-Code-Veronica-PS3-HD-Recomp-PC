@@ -10,14 +10,17 @@
 #include "cv_version.h"
 extern "C" int cv_dynamic_shadows_get(void);
 extern "C" void cv_dynamic_shadows_set(int);
+extern "C" int rsx_d3d12_get_reflex(void);
+extern "C" void rsx_d3d12_set_reflex(int);
 std::atomic<bool> cv_battle_unlocked{false};
 static std::atomic<int> language{1};
 extern "C" int cv_hud_language(void){return language.load(std::memory_order_relaxed);}
 extern "C" void cv_enhanced_language_set(int value){language.store(std::clamp(value,0,12),std::memory_order_relaxed);}
 extern "C" int cv_enhanced_language(void){if(std::strcmp(CV_TITLE_ID,"NPEB00553")&&std::strcmp(CV_TITLE_ID,"NPUB30467"))return language.load(std::memory_order_relaxed);const char* root=std::getenv("CV_PTBR_ASSET_ROOT");return root&&*root?0:1;}
 static int env(const char* key,int fallback){auto* v=std::getenv(key);return v&&*v?std::atoi(v):fallback;}
-extern "C" int cv_enhanced_get(int which){return which==8?ps3_audio_gain_percent(0):which==9?ps3_audio_gain_percent(1):which==10?int(cv_battle_unlocked.load(std::memory_order_relaxed)):which==11?int(cv_film_filter::requested.load(std::memory_order_relaxed)) :which==12?cv_dynamic_shadows_get():which==13?cv_combat_hud_get():which==14?cv_manual_reload_get():which==15?ps3_audio_gain_percent(2):0;}
+extern "C" int cv_enhanced_get(int which){return which==8?ps3_audio_gain_percent(0):which==9?ps3_audio_gain_percent(1):which==10?int(cv_battle_unlocked.load(std::memory_order_relaxed)):which==11?int(cv_film_filter::requested.load(std::memory_order_relaxed)) :which==12?cv_dynamic_shadows_get():which==13?cv_combat_hud_get():which==14?cv_manual_reload_get():which==15?ps3_audio_gain_percent(2):which==16?rsx_d3d12_get_reflex():0;}
 extern "C" void cv_enhanced_set(int which,int value){
+    if(which==16)rsx_d3d12_set_reflex(value!=0);   // fork: NVIDIA Reflex
     if(which==14)cv_manual_reload_set(value);
     if(which==13)cv_combat_hud_set(value);
     if(which==12)cv_dynamic_shadows_set(value);

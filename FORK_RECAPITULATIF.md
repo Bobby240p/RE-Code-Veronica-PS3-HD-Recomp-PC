@@ -127,6 +127,51 @@ localement), ni les fichiers du jeu, ni les textures extraites ou agrandies.
   (messages diffusés par son moniteur d'affichage à l'écran).
 - Fichiers : `projects/code_veronica/distribution/windows_entry.cpp`, `libs/video/rsx_d3d12_backend.c`.
 
+## 12. QUITTER dans le menu de l'écran titre (version US)
+
+- Une ligne **QUITTER** sous CHARGER / NOUVELLE PARTIE / CLASSEMENT / COMMENT JOUER / OPTIONS : un premier appui
+  demande confirmation, le second ferme le jeu, comme « Quitter vers Windows » du menu OPTIONS.
+- Le jeu ne connaît pas cette ligne : pendant qu'elle est choisie, son curseur reste sur une vraie ligne mais
+  s'affiche sans surbrillance, et le libellé est dessiné par le port. `CV_TITLE_QUIT=0` la retire.
+- Fichiers : `projects/code_veronica/cv_title_quit.cpp`, `tools/cv_native_menu_hooks.py` (deux fonctions du menu
+  détournées, US seulement), `projects/code_veronica/CMakeLists.txt`.
+
+## 13. Textes nets dans les paramètres Recomp
+
+- Les textes dessinés par le port (paramètres Recomp, QUITTER) sont tracés 4 fois plus fins puis réduits : ils
+  restent nets une fois l'interface 640x480 agrandie à la taille de la fenêtre.
+- Le nombre de rectangles d'interface par image passe de 262 144 à 1 048 576 (les paramètres Recomp en demandent
+  ~360 000 à cette finesse ; avant, le menu restait vide).
+- Fichiers : `projects/code_veronica/cv_menu_text.h`, `libs/video/rsx_d3d12_backend.c` (`UI_MAX_QUADS`).
+
+## 14. Carte : salles complètes
+
+- Des triangles entiers de salles manquaient sur la carte. Ses dessins demandent l'élimination des faces avant
+  avec écriture de profondeur (`cull=0x137207`) ; l'exception du port pour les dessins translucides à faces avant
+  éliminées excluait ceux qui écrivent la profondeur. Elle les inclut désormais.
+- Fichier : `libs/video/rsx_d3d12_backend.c` (`translucent_front_cull`).
+
+## 15. Options : « CONFIGURATION DE L'ÉCRAN » en entier
+
+- À la taille des autres entrées, le libellé français est 1,5 fois plus large que sa place dans la texture des
+  options. Le pack de textures du fork l'écrit en entier dans une zone vide de cette texture (texels 620.., 184..) ;
+  juste avant le dessin, le port pointe les sommets de cette entrée vers cette zone et l'élargit de 1,5 à l'écran
+  (lettres non déformées). Sans le pack, rien ne change.
+- Seule la texture marquée (empreinte `5F28CADAE6C8A183`, drapeau 4 de `nearest_init`) est concernée.
+- Fichier : `libs/video/rsx_d3d12_backend.c` (`cv_cfg_remap`). Le pack de textures n'est pas publié.
+
+## 16. NVIDIA Reflex
+
+- Ligne **NVIDIA REFLEX** dans les paramètres Recomp (onglet affichage, après les ombres dynamiques), activée par
+  défaut, enregistrée dans `cv_launcher.ini` (`tela/nvidia_reflex`).
+- Le port charge `nvapi64.dll` du pilote NVIDIA à l'exécution (pas de SDK) : le mode basse latence est activé,
+  le thread du jeu attend dans `NvAPI_D3D_Sleep` juste avant de calculer l'image suivante et de lire la manette,
+  et les marqueurs de latence (simulation, rendu, affichage) sont envoyés au pilote.
+- Sur une carte non compatible (AMD, Intel, NVIDIA trop ancienne), la ligne est grisée et affiche
+  « NON DISPONIBLE ». Le journal indique `[REFLEX] ... available` ou la raison.
+- Fichiers : `libs/video/rsx_d3d12_backend.c`, `projects/code_veronica/cv_appearance_menu.cpp`,
+  `cv_enhanced_settings.cpp` (réglage n° 16), `launcher.cpp`.
+
 ## Compilation
 
 1. `1_INSTALLER_ET_COMPILER.cmd` (ou `_build/installer_et_compiler.ps1`) installe les outils et compile.

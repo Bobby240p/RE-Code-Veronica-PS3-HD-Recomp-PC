@@ -533,6 +533,7 @@ static void vf_flush(void);
 static void vf_frame_reset(void);
 static void gc_install(ID3D12GraphicsCommandList* cl);
 static void vf_capture_vertex(u32 parity,u32 vertex,float attributes[16][4]);
+static void cv_cfg_remap(const D3D12DrawRecord* dr, u32 parity);
 static int vf_pose_enabled(void) {
     static int on=-1;
     if(on<0) {
@@ -616,7 +617,7 @@ static u32 rs_dim(u32 v, float sc) { return sc == 1.0f ? v : (u32)((float)v * sc
  * build the next frame's batch while this one is still being rendered. */
 /* The appearance preview plus all text can exceed 131072 quads at some
  * angles. Never drop the entire menu merely because the model rotates. */
-#define UI_MAX_QUADS 262144u
+#define UI_MAX_QUADS 1048576u   /* fork: x4 port text (cv_menu_text oversample 4) needs ~360k quads in Recomp Settings */
 #define UI_SLOTS 8u
 u32 cellGcm_flip_submit_count(void);
 static SRWLOCK s_ui_lock = SRWLOCK_INIT;
@@ -6343,7 +6344,7 @@ static int fp_build_pso(FpJob* j)
        * Veronica's Albinoid water lightning ribbons, cull=0x133207) get culled
        * under D3D12_CULL_MODE_FRONT; draw them double-sided while keeping all
        * opaque and CULL_BACK geometry untouched. */
-      const int translucent_front_cull = ((cull & 3u) == 3u) && (blend & 1) && !(cull & 0x4000u);
+      const int translucent_front_cull = ((cull & 3u) == 3u) && (blend & 1);   /* fork: also with depth writes -- the map (cull=0x137207) lost whole room triangles */
       pd.RasterizerState.CullMode = (!_co && !translucent_front_cull && (cull & 1u))
           ? ((cull & 2u) ? D3D12_CULL_MODE_FRONT : D3D12_CULL_MODE_BACK)
           : D3D12_CULL_MODE_NONE;
@@ -8255,6 +8256,7 @@ static void nearest_init(void)
         { 0x7A9A1A1002AC8258ull, 768, 1024, 2 },   /* status panel pieces */
         { 0x59FBCA3A77575D6Eull, 384, 384, 2 },    /* small pieces */
         { 0x7B993BFC9B73DEF8ull, 768, 768, 2 },    /* background grid */
+        { 0x5F28CADAE6C8A183ull, 1536, 768, 4 },   /* fork: options labels, CONFIGURATION DE L'ECRAN widened (cv_cfg_remap) */
     };
     s_nearest_n = 0;
     const char* inset = getenv("CV_UV_INSET");
@@ -12270,6 +12272,74 @@ static void present_pace_note(void)
             leg_n[1] ? legs[1] / leg_n[1] : 0, leg_n[0] ? legs[0] / leg_n[0] : 0, 10);
     n = short_n = long_n = leg_n[0] = leg_n[1] = 0; legs[0] = legs[1] = 0; reported = now;
 }
+/* fork: NVIDIA Reflex (low latency mode). The driver's nvapi64.dll is loaded at
+ * run time and its functions are fetched by their public interface IDs, so no
+ * SDK is needed and other GPUs just see "not available". The game thread
+ * sleeps in NvAPI_D3D_Sleep at the end of render_frame (right before the
+ * guest starts simulating the next frame and reads the pad); latency markers
+ * frame it: simulation start/end on the game thread, render submit and
+ * present on the render thread. rsx_d3d12_set_reflex() asks, the game thread
+ * applies it at its next frame. */
+typedef struct { u32 version; u8 low_latency; u8 boost; u32 min_interval_us; u8 rsvd[32]; } cv_nv_sleep_mode;
+typedef struct { u32 version; u64 frame_id; u32 marker; u64 rsvd0; u8 rsvd[56]; } cv_nv_marker;
+typedef void* (*cv_nvq_fn)(u32);
+typedef int (*cv_nv_init_fn)(void);
+typedef int (*cv_nv_sleepmode_fn)(IUnknown*, cv_nv_sleep_mode*);
+typedef int (*cv_nv_sleep_fn)(IUnknown*);
+typedef int (*cv_nv_marker_fn)(IUnknown*, cv_nv_marker*);
+static cv_nv_sleepmode_fn s_nv_sleepmode; static cv_nv_sleep_fn s_nv_sleep; static cv_nv_marker_fn s_nv_marker;
+static volatile LONG s_reflex_avail = -1;   /* -1 not probed yet, 0 no, 1 yes */
+static volatile LONG s_reflex_want = 1, s_reflex_applied = -1;
+static u64 s_reflex_frame = 0; static volatile LONG64 s_reflex_submit = 0;
+enum { NV_SIM_START = 0, NV_SIM_END = 1, NV_SUBMIT_START = 2, NV_SUBMIT_END = 3, NV_PRESENT_START = 4, NV_PRESENT_END = 5 };
+static void reflex_probe(void)
+{
+    if (s_reflex_avail >= 0 || !s_d3d.device) return;
+    LONG ok = 0;
+    HMODULE dll = LoadLibraryA("nvapi64.dll");
+    cv_nvq_fn q = dll ? (cv_nvq_fn)(void*)GetProcAddress(dll, "nvapi_QueryInterface") : NULL;
+    if (q) {
+        cv_nv_init_fn init = (cv_nv_init_fn)q(0x0150E828u);
+        s_nv_sleepmode = (cv_nv_sleepmode_fn)q(0xAC1CA9E0u);
+        s_nv_sleep = (cv_nv_sleep_fn)q(0x852CD1D2u);
+        s_nv_marker = (cv_nv_marker_fn)q(0xD9984C05u);
+        if (init && s_nv_sleepmode && s_nv_sleep && init() == 0) {
+            cv_nv_sleep_mode m; memset(&m, 0, sizeof m);
+            m.version = (u32)sizeof m | (1u << 16);
+            ok = s_nv_sleepmode((IUnknown*)s_d3d.device, &m) == 0;   /* off: only asks whether the GPU supports it */
+        }
+    }
+    s_reflex_applied = ok ? 0 : -1;
+    InterlockedExchange(&s_reflex_avail, ok);
+    fprintf(stderr, "[REFLEX] NVIDIA Reflex %s%c", ok ? "available" : (dll ? "not supported by this GPU/driver" : "not available (no nvapi64.dll)"), 10);
+}
+static void reflex_mark(u64 id, u32 type)
+{
+    if (s_reflex_applied != 1 || !s_nv_marker || !id) return;
+    cv_nv_marker m; memset(&m, 0, sizeof m);
+    m.version = (u32)sizeof m | (1u << 16); m.frame_id = id; m.marker = type;
+    s_nv_marker((IUnknown*)s_d3d.device, &m);
+}
+/* game thread, end of render_frame: apply a change, then sleep until the driver says the next frame should start */
+static void reflex_frame_start(void)
+{
+    if (s_reflex_avail < 0) reflex_probe();
+    if (s_reflex_avail != 1) return;
+    const LONG want = s_reflex_want ? 1 : 0;
+    if (want != s_reflex_applied) {
+        cv_nv_sleep_mode m; memset(&m, 0, sizeof m);
+        m.version = (u32)sizeof m | (1u << 16); m.low_latency = (u8)want;
+        if (s_nv_sleepmode((IUnknown*)s_d3d.device, &m) == 0) s_reflex_applied = want;
+        fprintf(stderr, "[REFLEX] low latency mode %s%c", want ? "ON" : "OFF", 10);
+    }
+    if (s_reflex_applied != 1) return;
+    s_nv_sleep((IUnknown*)s_d3d.device);
+    reflex_mark(++s_reflex_frame, NV_SIM_START);
+}
+int rsx_d3d12_reflex_available(void) { return s_reflex_avail == 1; }
+void rsx_d3d12_set_reflex(int on) { InterlockedExchange(&s_reflex_want, on ? 1 : 0); }
+int rsx_d3d12_get_reflex(void) { return s_reflex_want != 0; }
+
 static int pose_overlap_on(void);
 int rsx_d3d12_pose_replay_enabled(void);
 static void render_frame_impl(void)
@@ -13521,6 +13591,7 @@ static void render_frame_impl(void)
                 { const int ln = (dr->topology == RSX_TOPOLOGY_LINES);
                   if (ln) s_d3d.cmd_list->lpVtbl->IASetPrimitiveTopology(s_d3d.cmd_list, D3D_PRIMITIVE_TOPOLOGY_LINELIST);
                   if (s_vf_buf) {
+                      cv_cfg_remap(dr, (u32)s_rb.parity);   /* fork: options label (flag-4 texture) */
                       { UINT k[3] = { dr->vb_byte_offset / 256, 0, 0 };
                         /* fork: quad inset only on whole 6-vertex quads, unbatched */
                         if ((dr->uv_inset[0] > 0.0f || dr->uv_inset[1] > 0.0f) && dr->topology == RSX_TOPOLOGY_TRIANGLES &&
@@ -14190,11 +14261,14 @@ skip_dump_consider: ;
         { extern void ps3_ft(char); ps3_ft('R');
           const UINT _iv = present_interval();
           frame_pace_wait(_iv);
+          const u64 _rid = (u64)s_reflex_submit;
+          reflex_mark(_rid, NV_SUBMIT_END); reflex_mark(_rid, NV_PRESENT_START);
           HRESULT _ph = _iv
               ? s_d3d.swap_chain->lpVtbl->Present(s_d3d.swap_chain, _iv, 0)
               : s_d3d.swap_chain->lpVtbl->Present(s_d3d.swap_chain, 0,
                                                  s_tearing ? DXGI_PRESENT_ALLOW_TEARING : 0);
           if (_ph == DXGI_ERROR_DEVICE_REMOVED || _ph == DXGI_ERROR_DEVICE_RESET) dred_report("Present");
+          reflex_mark(_rid, NV_PRESENT_END);
           perf_overlay_frame(); present_pace_note(); }   /* skipped for an offscreen-only batch */
 
     if (cv_diag) cv_present_ms = (perf_now() - cv_present_start) * 1000.0;
@@ -14539,6 +14613,7 @@ static DWORD WINAPI render_thread_main(LPVOID p)
     (void)p;
     for (;;) {
         WaitForSingleObject(s_rt_work, INFINITE);
+        reflex_mark((u64)s_reflex_submit, NV_SUBMIT_START);
         if (s_rb.pose_seq) pose_thread_wait(s_rb.pose_seq);
         const u32 count = s_rb.count;
         const int replay = s_rb.present && rsx_d3d12_pose_replay_enabled() && s_replay_second && pose_overlap_on();
@@ -14671,15 +14746,19 @@ static void render_frame(void)
     s_vtex_arena_used = 0; s_vtex_nsnap = 0; s_vtex_fast_valid = 0;
     s_d3d.tex_gen++; s_d3d.merge_strip_base_v = 0;
 
+    reflex_mark(s_reflex_frame, NV_SIM_END);
+    InterlockedExchange64(&s_reflex_submit, (LONG64)s_reflex_frame);
     if (s_rt_async) {
         ResetEvent(s_rt_idle);
         SetEvent(s_rt_work);
         ps3_tl_begin(3); rt_fence_wait(gpu_pending); ps3_tl_end(3);
     } else {
+        reflex_mark(s_reflex_frame, NV_SUBMIT_START);
         render_frame_impl();
         frame_profile_mark(FP_BOOKKEEP);
         frame_profile_finish();
     }
+    reflex_frame_start();   /* fork: NVIDIA Reflex */
     if(profile)profile_released=pose_time();
     if(producer_detail){producer_released_cpu=frame_cpu_ticks(0);producer_released_tid=producer_tid;}
     else {producer_released_cpu=0;producer_released_tid=0;}
@@ -15303,6 +15382,102 @@ static void vf_capture_vertex(u32 parity,u32 vertex,float out[16][4]) {
         rsx_pose_gpu_read(pose,out[0]);
     }
 }
+/* fork: options menu, CONFIGURATION DE L'ECRAN. At the menu's letter size the
+ * French label is ~1.5x wider than its slot in the options texture (5F28,
+ * texels 0..425 x 98..139). The texture pack writes the full label in an empty
+ * area (620.., 184..) 1.5x wider; here the label's quads are pointed there and
+ * widened 1.5x on screen, so the letters keep their proportions. The guest's
+ * vertex bytes, already copied to the vfetch arena, are rewritten in place just
+ * before the draw. Only flag-4 textures (tex_fork_flags) are touched. */
+static float cv_rd_comp(const u8* p, u32 type, u32 k)
+{
+    if (type == 3) return rsx_rd_half_be(p + k * 2);
+    if (type == 4) return p[k] / 255.f;
+    if (type == 7) return (float)p[k];
+    if (type == 1 || type == 5) { s16 v = (s16)((p[k * 2] << 8) | p[k * 2 + 1]); return type == 1 ? v / 32767.f : (float)v; }
+    if (type == 15) { float f; memcpy(&f, p + k * 4, 4); return f; }
+    return rsx_rd_bef(p + k * 4);
+}
+static int cv_wr_comp(u8* p, u32 type, u32 k, float v)
+{
+    if (type == 4 || type == 7) return 0;          /* bytes: not a coordinate format */
+    if (type == 1 || type == 5) {
+        float f = type == 1 ? v * 32767.f : v;
+        if (f > 32767.f) f = 32767.f; if (f < -32768.f) f = -32768.f;
+        s16 x = (s16)(f < 0 ? f - 0.5f : f + 0.5f);
+        p[k * 2] = (u8)((u16)x >> 8); p[k * 2 + 1] = (u8)x; return 1;
+    }
+    if (type == 3) {   /* float -> half, big-endian */
+        u32 b; memcpy(&b, &v, 4);
+        u32 sgn = (b >> 16) & 0x8000u; int e = (int)((b >> 23) & 0xFF) - 127 + 15; u32 m = (b >> 13) & 0x3FFu;
+        u16 h = e <= 0 ? (u16)sgn : e >= 31 ? (u16)(sgn | 0x7C00u) : (u16)(sgn | ((u32)e << 10) | m);
+        p[k * 2] = (u8)(h >> 8); p[k * 2 + 1] = (u8)h; return 1;
+    }
+    if (type == 15) { memcpy(p + k * 4, &v, 4); return 1; }
+    u32 b; memcpy(&b, &v, 4); b = vf_bs32_host(b); memcpy(p + k * 4, &b, 4); return 1;
+}
+static void cv_cfg_remap(const D3D12DrawRecord* dr, u32 parity)
+{
+    if (!s_vf_mapped || !dr->tex[0].set || dr->tex[0].cube || dr->vertex_count < 6 || dr->vertex_count % 6u) return;
+    if (!(tex_fork_flags(dr->tex[0].off, dr->tex[0].w, dr->tex[0].h, dr->tex[0].fmt) & 4)) return;
+    const float TW = (float)dr->tex[0].w, TH = (float)dr->tex[0].h, R = 1.5f;
+    u8* base = s_vf_mapped + (u64)parity * vf_parity_bytes();
+    const u32 first = dr->vb_byte_offset / 256;
+    static const float sc[3][2] = { {1.f, 1.f}, {4096.f, 4096.f}, {0.f, 0.f} };   /* {0,0}: texels */
+    for (u32 q = 0; q + 6 <= dr->vertex_count && q < 6u * 512u; q += 6) {
+        float at[6][16][4];
+        for (int j = 0; j < 6; j++) vf_capture_vertex(parity, first + q + (u32)j, at[j]);
+        const u32* rec0 = (const u32*)(base + (size_t)(first + q) * 8);
+        const u32* desc = (const u32*)(base + VF_DESC_OFF + (size_t)rec0[1] * VF_DESC_SIZE);
+        int uva = -1; float Su = 0, Sv = 0, umin = 0, umax = 0, vmin = 0, vmax = 0;
+        for (int i = 1; i < 16 && uva < 0; i++) {
+            const u32* h = desc + i * 8;
+            if (!(h[2] & 0x80000000u) || ((h[2] >> 4) & 7u) < 2 || (h[2] & 15u) == 6) continue;
+            float a0 = 1e30f, a1 = -1e30f, b0 = 1e30f, b1 = -1e30f;
+            for (int j = 0; j < 6; j++) {
+                const float u = at[j][i][0], v = at[j][i][1];
+                if (u < a0) a0 = u; if (u > a1) a1 = u; if (v < b0) b0 = v; if (v > b1) b1 = v;
+            }
+            for (int c = 0; c < 3; c++) {
+                const float su = sc[c][0] ? sc[c][0] : TW, sv = sc[c][1] ? sc[c][1] : TH;
+                const float u0 = a0 / su * TW, u1 = a1 / su * TW, v0 = b0 / sv * TH, v1 = b1 / sv * TH;   /* texels */
+                if (u0 > -2.f && u0 < 12.f && u1 > 300.f && u1 < 440.f && v0 > 88.f && v0 < 112.f && v1 > 125.f && v1 < 150.f) {
+                    uva = i; Su = su; Sv = sv; umin = a0; umax = a1; vmin = b0; vmax = b1; break;
+                }
+            }
+        }
+        if (uva < 0) continue;
+        (void)umax; (void)vmin; (void)vmax;
+        float xmin = 1e30f;
+        for (int j = 0; j < 6; j++) if (at[j][0][0] < xmin) xmin = at[j][0][0];
+        const u8* done[12]; int nd = 0;
+        for (int j = 0; j < 6; j++) {
+            const u32* rec = (const u32*)(base + (size_t)(first + q + (u32)j) * 8);
+            const u32* dsc = (const u32*)(base + VF_DESC_OFF + (size_t)rec[1] * VF_DESC_SIZE);
+            for (int pass = 0; pass < 2; pass++) {
+                const int i = pass ? uva : 0;
+                const u32* h = dsc + i * 8;
+                if (!(h[2] & 0x80000000u)) continue;
+                const u32 vi = h[3] ? ((h[2] & 0x80u) ? rec[0] % h[3] : rec[0] / h[3]) : rec[0];
+                u8* pp = base + h[0] + (size_t)vi * h[1];
+                int seen = 0;
+                for (int k = 0; k < nd; k++) if (done[k] == pp) seen = 1;
+                if (seen || nd >= 12) continue;
+                done[nd++] = pp;
+                const u32 type = h[2] & 15u;
+                if (pass == 0) {
+                    const float x = cv_rd_comp(pp, type, 0);
+                    cv_wr_comp(pp, type, 0, xmin + (x - xmin) * R);
+                } else {
+                    const float u = cv_rd_comp(pp, type, 0), v = cv_rd_comp(pp, type, 1);
+                    cv_wr_comp(pp, type, 0, (620.f / TW) * Su + (u - umin) * R);
+                    cv_wr_comp(pp, type, 1, v + (86.f / TH) * Sv);
+                }
+            }
+        }
+    }
+}
+
 static void vf_check(rsx_fetch_plan* plan, int cur, const u32* desc)
 {
     static int cap = -1, done = 0, bad = 0;

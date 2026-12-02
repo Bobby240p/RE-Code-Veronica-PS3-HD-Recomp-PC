@@ -302,6 +302,7 @@ struct Settings {
     bool battle_unlocked=false;
     bool film_filter=true;
     bool dynamic_shadows=true;
+    bool reflex=true;          /* fork: NVIDIA Reflex low latency (compatible GPUs only) */
     bool no_letterbox=false;   /* CV_NO_LETTERBOX: no black bars in the 3D cutscenes */
     bool combat_hud=false;
     bool manual_reload=false;cv_quick::Config quick;
@@ -652,6 +653,7 @@ Settings load_settings()
     s.trophies=_wtoi(ini_get(L"trofeus",L"registrar",L"1").c_str())!=0;
     s.trophy_notifications=_wtoi(ini_get(L"trofeus",L"notificacoes",L"1").c_str())!=0;
     s.dynamic_shadows=_wtoi(ini_get(L"tela",L"sombras_dinamicas",L"1").c_str())!=0;
+    s.reflex=_wtoi(ini_get(L"tela",L"nvidia_reflex",L"1").c_str())!=0;
     s.film_filter=_wtoi(ini_get(L"tela",L"filtro_filme",L"1").c_str())!=0;
     s.no_letterbox=_wtoi(ini_get(L"tela",L"sem_faixas_cutscene",L"0").c_str())!=0;
     s.battle_unlocked=_wtoi(ini_get(L"extras",L"battle_game",L"0").c_str())!=0;
@@ -755,6 +757,7 @@ void save_settings(const Settings& s)
     ini_set(L"extras",L"battle_game",s.battle_unlocked?L"1":L"0");
     ini_set(L"tela",L"filtro_filme",s.film_filter?L"1":L"0");
     ini_set(L"tela",L"sombras_dinamicas",s.dynamic_shadows?L"1":L"0");
+    ini_set(L"tela",L"nvidia_reflex",s.reflex?L"1":L"0");
     ini_set(L"tela",L"sem_faixas_cutscene",s.no_letterbox?L"1":L"0");
     ini_set(L"trofeus",L"posicao",std::to_wstring(s.trophy_corner));
     ini_set(L"trofeus",L"registrar",s.trophies?L"1":L"0");
@@ -3174,7 +3177,7 @@ void apply_live(bool restore_menu = true)
     cv_test_tools_enable(g.s.test_tools);
     cv_item_menu_enable(g.s.items_menu);
     cv_cheats_set(g.s.patch[2],g.s.patch[3],g.s.patch[4]);
-    cv_enhanced_set(8,g.s.music_volume);cv_enhanced_set(9,g.s.sfx_volume);cv_enhanced_set(15,g.s.voice_volume);cv_enhanced_set(10,g.s.battle_unlocked);cv_enhanced_set(11,g.s.film_filter);cv_enhanced_set(12,g.s.dynamic_shadows);cv_enhanced_set(13,g.s.combat_hud);cv_enhanced_set(14,g.s.manual_reload);cv_manual_reload_bindings_set(g.s.reload_key,g.s.reload_button);cv_quick::configure(g.s.quick);
+    cv_enhanced_set(8,g.s.music_volume);cv_enhanced_set(9,g.s.sfx_volume);cv_enhanced_set(15,g.s.voice_volume);cv_enhanced_set(10,g.s.battle_unlocked);cv_enhanced_set(11,g.s.film_filter);cv_enhanced_set(12,g.s.dynamic_shadows);cv_enhanced_set(16,g.s.reflex);cv_enhanced_set(13,g.s.combat_hud);cv_enhanced_set(14,g.s.manual_reload);cv_manual_reload_bindings_set(g.s.reload_key,g.s.reload_button);cv_quick::configure(g.s.quick);
     cv_focus_pause_enable(g.s.focus_pause);
     cv_focus_pause_label(T(S_PAUSED));
     if (!g.running) return;
@@ -3661,6 +3664,7 @@ LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM wp, LPARAM lp)
         else if(wp==14&&lp>=0&&lp<=1)g.s.manual_reload=lp!=0;
         else if(wp==13&&lp>=0&&lp<=1)g.s.combat_hud=lp!=0;
         else if(wp==12&&lp>=0&&lp<=1)g.s.dynamic_shadows=lp!=0;
+        else if(wp==16&&lp>=0&&lp<=1){g.s.reflex=lp!=0;cv_enhanced_set(16,g.s.reflex);}
         else return 0;
         save_settings(g.s); KillTimer(h, 2); apply_live(false);
         InvalidateRect(h, NULL, FALSE); return 1;
@@ -4300,7 +4304,7 @@ DWORD WINAPI launcher_thread(void*)
     GdiplusStartup(&gtok, &gsi, NULL);
     g.s = load_settings();
     refresh_game_menu_language();
-    cv_enhanced_set(8,g.s.music_volume);cv_enhanced_set(9,g.s.sfx_volume);cv_enhanced_set(15,g.s.voice_volume);cv_enhanced_set(10,g.s.battle_unlocked);cv_enhanced_set(11,g.s.film_filter);cv_enhanced_set(12,g.s.dynamic_shadows);cv_enhanced_set(13,g.s.combat_hud);cv_enhanced_set(14,g.s.manual_reload);cv_manual_reload_bindings_set(g.s.reload_key,g.s.reload_button);cv_quick::configure(g.s.quick);
+    cv_enhanced_set(8,g.s.music_volume);cv_enhanced_set(9,g.s.sfx_volume);cv_enhanced_set(15,g.s.voice_volume);cv_enhanced_set(10,g.s.battle_unlocked);cv_enhanced_set(11,g.s.film_filter);cv_enhanced_set(12,g.s.dynamic_shadows);cv_enhanced_set(16,g.s.reflex);cv_enhanced_set(13,g.s.combat_hud);cv_enhanced_set(14,g.s.manual_reload);cv_manual_reload_bindings_set(g.s.reload_key,g.s.reload_button);cv_quick::configure(g.s.quick);
     init_social_links();
     for(int i=0;i<2;i++)g.social_urls[i]=social_url(i);
     cv_test_tools_enable(g.s.test_tools);
@@ -4474,10 +4478,11 @@ extern "C" int cv_pc_settings_film_read(void){
 }
 extern "C" void cv_pc_settings_change(int which,int value)
 {
-    static const int maximum[]={4,2,2,160,130,200,100,4,100,100,1,1,1,1,1,100};
+    static const int maximum[]={4,2,2,160,130,200,100,4,100,100,1,1,1,1,1,100,1};
     if(which==7)return; // Prevent stale callers from re-enabling retired anisotropy.
-    if (which<0 || which>=16 || value<0 || value>maximum[which] || (which==6 && value%10!=0)) return;
+    if (which<0 || which>=17 || value<0 || value>maximum[which] || (which==6 && value%10!=0)) return;
     if (g.hwnd && IsWindow(g.hwnd)) { SendMessageW(g.hwnd,WM_PC_SETTINGS_CHANGE,WPARAM(which),LPARAM(value)); return; }
+    if(which==16){cv_enhanced_set(16,value);ini_set(L"tela",L"nvidia_reflex",std::to_wstring(value));return;}
     if(which==14){cv_enhanced_set(14,value);ini_set(L"jogo",L"recarga_manual",std::to_wstring(value));return;}
     if(which==13){cv_enhanced_set(13,value);ini_set(L"jogo",L"hud_combate",std::to_wstring(value));return;}
     if(which==12){cv_enhanced_set(12,value);ini_set(L"tela",L"sombras_dinamicas",std::to_wstring(value));return;}

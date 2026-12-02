@@ -15,6 +15,15 @@ Replay the PS3 version on PC. Practice routes with a native SRT, room selection 
 
 </div>
 
+> [!NOTE]
+> **Fork FR/US (branche `fork-fr-us`)** — version US (NPUB30467) avec les textes européens en français, basée sur
+> la **v2.4.5** du port de Kastiel. Ajouts du fork : lancement direct sans launcher, QUITTER à l'écran titre et
+> vers Windows depuis OPTIONS, textes français correctement espacés, portes et cinématiques à 60 FPS, inventaire
+> sans traits parasites, carte avec des salles complètes, « CONFIGURATION DE L'ÉCRAN » en entier, textes nets
+> dans les paramètres Recomp et **NVIDIA Reflex** (cartes compatibles). Détail de chaque modification :
+> **[FORK_RECAPITULATIF.md](FORK_RECAPITULATIF.md)**. Comme le dépôt d'origine, ce fork ne contient aucun
+> fichier du jeu.
+
 > [!IMPORTANT]
 > **No game files are included.** This repository and its releases contain only the port: no game data, no game executable and no code generated from it. You need your **own original copy** of the PS3 game (PSN release). *Resident Evil*, *Code: Veronica* and all related names, characters and images are trademarks and copyrights of **Capcom**. This is a fan project. It is **not affiliated with, authorized or endorsed by Capcom or Sony Interactive Entertainment**.
 

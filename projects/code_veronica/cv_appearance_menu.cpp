@@ -71,9 +71,9 @@ const char* exit_prompt() {
 }
 cv_appearance::AppearancePreview appearance_preview;
 bool appearance_assets_attempted=false;
-constexpr int kSettingCount=9, kResetColorsRow=kSettingCount;
+constexpr int kSettingCount=10, kResetColorsRow=kSettingCount;   // fork: row 9 NVIDIA Reflex
 constexpr int kBackRow=kResetColorsRow+1, kPcRowCount=kBackRow+1;
-std::array<int,kSettingCount> values={1,0,0,80,50,100,0,1,1}; // neutral brightness, contrast and saturation
+std::array<int,kSettingCount> values={1,0,0,80,50,100,0,1,1,1}; // neutral brightness, contrast and saturation
 int pc_adjust_direction=0;
 ULONGLONG pc_adjust_started=0;
 
@@ -117,7 +117,7 @@ void sound(const ppu_context* caller,int id) {
 }
 void read_settings() {
     const int packed=cv_pc_settings_read(),effects=cv_pc_settings_effects_read();
-    values={ (packed>>4)&7, (packed>>8)&3, packed&3, (packed>>10)&255, (packed>>18)&255, cv_pc_settings_saturation_read(), effects&127,cv_enhanced_get(11),cv_enhanced_get(12) };
+    values={ (packed>>4)&7, (packed>>8)&3, packed&3, (packed>>10)&255, (packed>>18)&255, cv_pc_settings_saturation_read(), effects&127,cv_enhanced_get(11),cv_enhanced_get(12),cv_enhanced_get(16) };
     values[0]=std::clamp(values[0],0,4); values[1]=std::clamp(values[1],0,2); values[2]=std::clamp(values[2],0,2);
     values[3]=std::clamp(values[3],0,160); values[4]=std::clamp(values[4],0,130); values[5]=std::clamp(values[5],0,200);
     values[6]=std::clamp(values[6],0,100)/10*10;
@@ -145,6 +145,14 @@ uint32_t selected_color(bool selected) {
 /* Rows inside RECOMP SETTINGS: the selected one pulses like the game's, the others are lighter
  * than selected_color(false) so they read on the contrast bands. */
 uint32_t row_color(bool selected){return selected?selected_color(true):cv_menu_chrome::kUnselected;}
+extern "C" int rsx_d3d12_reflex_available(void);
+constexpr int kReflexRow=9;
+bool french() {const char* l=std::getenv("PS3_SYSTEM_LANGUAGE");return l&&std::strcmp(l,"2")==0;}
+const char* reflex_unavailable() {return cv_enhanced_language()==0?"INDISPON\xC3\x8DVEL":french()?"NON DISPONIBLE":"NOT AVAILABLE";}
+const char* reflex_help() {
+    if(!rsx_d3d12_reflex_available())return cv_enhanced_language()==0?"Requer uma GPU NVIDIA GeForce compat\xC3\xADvel.":french()?"N\xC3\xA9" "cessite une carte graphique NVIDIA GeForce compatible.":"Requires a compatible NVIDIA GeForce GPU.";
+    return cv_enhanced_language()==0?"Reduz a lat\xC3\xAAncia entre o comando e a imagem.":french()?"R\xC3\xA9" "duit la latence entre la commande et l'image.":"Reduces the delay between your input and the image.";
+}
 
 int pc_tab=0;
 bool tab_q=false,tab_e=false;
@@ -369,7 +377,7 @@ void draw_settings(const ppu_context* caller) {
     cv_appearance::frame(const_cast<ppu_context*>(caller),true);
     if(pc_tab){draw_extra(batch,caller);batch.submit(caller);auto work=call_context(caller);invoke(&work,CV_FN_MENU_FRAME);return;}
     using namespace cv_enhanced_text;
-    const std::string labels[]={tr(Resolution),tr(AA),tr(Mode),tr(Brightness),tr(Contrast),tr(Saturation),tr(Sharpness),tr(FilmFilter),tr(DynamicShadows),tr(Reset),tr(Back)};
+    const std::string labels[]={tr(Resolution),tr(AA),tr(Mode),tr(Brightness),tr(Contrast),tr(Saturation),tr(Sharpness),tr(FilmFilter),tr(DynamicShadows),"NVIDIA REFLEX",tr(Reset),tr(Back)};
     char brightness[24],contrast[24],saturation[24],sharpness[24];
     std::snprintf(brightness,sizeof brightness,"%+d%%",-80+values[3]);
     std::snprintf(contrast,sizeof contrast,"%d%%",50+values[4]);
@@ -377,15 +385,18 @@ void draw_settings(const ppu_context* caller) {
     if(values[6])std::snprintf(sharpness,sizeof sharpness,"%d%%",values[6]);
     else std::snprintf(sharpness,sizeof sharpness,"%s",off.c_str());
     const std::string on=tr(On);
-    const char* current[]={resolution[values[0]],aa[values[1]],mode[values[2]],brightness,contrast,saturation,sharpness,values[7]?on.c_str():off.c_str(),values[8]?on.c_str():off.c_str()};
-    cv_menu_chrome::band(batch,20,620,138,380);
+    const char* current[]={resolution[values[0]],aa[values[1]],mode[values[2]],brightness,contrast,saturation,sharpness,values[7]?on.c_str():off.c_str(),values[8]?on.c_str():off.c_str(),
+        !rsx_d3d12_reflex_available()?reflex_unavailable():values[9]?on.c_str():off.c_str()};
+    cv_menu_chrome::band(batch,20,620,138,386);
     for(int row=0;row<kPcRowCount;row++) {
-        const auto color=row_color(pc_row==row);const float y=142.f+row*21.f;
-        if(pc_row==row)cv_menu_chrome::row_highlight(batch,22,618,y-1,20);
+        auto color=row_color(pc_row==row);const float y=142.f+row*20.f;
+        if(row==kReflexRow && !rsx_d3d12_reflex_available())color=(color&0x00FFFFFFu)|0x50000000u;   /* greyed */
+        if(pc_row==row)cv_menu_chrome::row_highlight(batch,22,618,y-1,19);
         batch.text(labels[row],32,y,color,.65f,false,305);
         if(row<kSettingCount)batch.text(std::string("< ")+current[row]+" >",350,y,color,.63f,false,250);
     }
     if(pc_row==7||pc_row==8)batch.text(tr(pc_row==7?RestartApply:ShadowHelp),320,cv_menu_chrome::kHelpY,0xCFDCCEB1,.45f,true,590);
+    if(pc_row==kReflexRow)batch.text(reflex_help(),320,cv_menu_chrome::kHelpY,0xCFDCCEB1,.45f,true,590);
     cv_menu_chrome::band(batch,20,620,418,444);
     cv_menu_chrome::legend(batch,tab_hint_kind());
     batch.submit(caller);
@@ -444,6 +455,7 @@ void CV_FN_MENU_INPUT(ppu_context* ctx) {
             else if(repeat&kUp) {pc_row=(pc_row+kPcRowCount-1)%kPcRowCount;pc_adjust_direction=0;sound(ctx,2);}
             else if(repeat&kDown) {pc_row=(pc_row+1)%kPcRowCount;pc_adjust_direction=0;sound(ctx,2);}
             else if(pc_row==kResetColorsRow && (input&kConfirm)) { reset_colors();sound(ctx,3); }
+            else if(pc_row==kReflexRow && !rsx_d3d12_reflex_available()) pc_adjust_direction=0;   /* greyed: not a compatible GPU */
             else if(pc_row>=0 && pc_row<kSettingCount && ((repeat&(kLeft|kRight)) || (input&kConfirm))) {
                 const int setting=pc_row;
                 if(setting<3||setting>=6) {
@@ -460,7 +472,7 @@ void CV_FN_MENU_INPUT(ppu_context* ctx) {
                     const int maximum=setting==3?160:setting==4?130:200;
                     values[setting]=std::clamp(values[setting]+direction*step,0,maximum);
                 }
-                cv_pc_settings_change(setting>=7?setting+4:setting,values[setting]);sound(ctx,2);
+                cv_pc_settings_change(setting==kReflexRow?16:setting>=7?setting+4:setting,values[setting]);sound(ctx,2);
             } else pc_adjust_direction=0;
             consume(input_address,repeat_address);draw_settings(ctx);ctx->gpr[3]=0;return;
         }
